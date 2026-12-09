@@ -92,7 +92,7 @@ final class Adapters {
 				'hold'       => array(
 					'gateways' => array( 'ppcp-' ),
 					'hosts'    => array( 'api-m.paypal.com', 'api.paypal.com' ),
-					'note'     => __( 'Off on this copy: the live PayPal account is connected, so PayPal is off the checkout and its live API is blocked. To test PayPal here, connect a sandbox account in PayPal Payments on this copy.', 'axle-staging-guard' ),
+					'note'     => __( 'The live PayPal account is connected, so PayPal is off the checkout and its live API is blocked. To test PayPal here, connect a sandbox account in PayPal Payments on this copy.', 'axle-staging-guard' ),
 				),
 			),
 			'gravityforms-stripe'    => array(

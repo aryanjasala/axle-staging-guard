@@ -935,7 +935,7 @@ final class SettingsPage implements Service {
 										<?php $adapter = Adapters::get( $row['id'] ); ?>
 										<p class="description"><?php echo esc_html( $adapter['hold']['note'] ?? '' ); ?></p>
 									<?php elseif ( 'failed' === $row['state'] ) : ?>
-										<p class="description"><?php esc_html_e( 'The switch was saved, but the plugin itself still reads live settings, for example because wp-config.php fixes them. Turn on test mode in the plugin on this copy.', 'axle-staging-guard' ); ?></p>
+										<p class="description"><?php esc_html_e( 'After the switch the plugin itself still reads live settings, for example because wp-config.php fixes them or the change did not save. Turn on test mode in the plugin on this copy.', 'axle-staging-guard' ); ?></p>
 									<?php endif; ?>
 								</td>
 							</tr>
