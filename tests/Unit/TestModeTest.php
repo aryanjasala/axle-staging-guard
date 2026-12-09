@@ -159,6 +159,29 @@ final class TestModeTest extends TestCase {
 		$this->assertSame( '', $recipe->undo_link( 'stripe-for-woocommerce' ) );
 	}
 
+	public function test_switching_by_hand_only_touches_items_the_person_manages(): void {
+		$this->stripe();
+		$this->options['wp_mail_smtp'] = array( 'general' => array( 'do_not_send' => false ) );
+		$recipe                        = $this->recipe();
+		$recipe->save( array( 'stripe-for-woocommerce', 'wp-mail-smtp' ) );
+
+		// A mail manager without WooCommerce rights presses "Switch the waiting items now".
+		Functions\when( 'current_user_can' )->alias( static fn( $cap ) => 'manage_woocommerce' !== $cap );
+		$this->assertSame( array( 'wp-mail-smtp' ), $recipe->apply_pending( true ) );
+		$this->assertSame( 'no', $this->options[ self::STRIPE ]['testmode'], 'The gateway they do not manage is left alone.' );
+		$this->assertTrue( $this->options['wp_mail_smtp']['general']['do_not_send'] );
+
+		// The first request on the copy is not a person's action: it switches what was ticked on the live site.
+		$this->assertSame( array( 'stripe-for-woocommerce' ), $recipe->apply_pending() );
+	}
+
+	public function test_a_plugin_without_saved_settings_is_never_given_any(): void {
+		$recipe = $this->recipe( 'live.example.test', array( 'test_mode' => array( 'items' => array( 'stripe-for-woocommerce' ) ) ) );
+
+		$recipe->apply_pending();
+		$this->assertArrayNotHasKey( self::STRIPE, $this->options, 'Only an existing setting is changed. Nothing is created for a plugin that is not set up.' );
+	}
+
 	public function test_live_items_lists_only_what_is_still_live_on_a_copy(): void {
 		$this->stripe();
 		$recipe = $this->recipe();

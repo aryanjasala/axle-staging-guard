@@ -9,6 +9,7 @@ namespace AryanX\Axle\StagingGuard\Admin;
 
 use AryanX\Axle\StagingGuard\Cron\Hold;
 use AryanX\Axle\StagingGuard\Environment;
+use AryanX\Axle\StagingGuard\Request;
 use AryanX\Axle\StagingGuard\Service;
 use AryanX\Axle\StagingGuard\Settings;
 
@@ -91,12 +92,10 @@ final class TasksTab implements Service {
 	 * Prints the notice for the last action.
 	 */
 	private function render_notices(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display-only values set by our own redirect.
-		$message = isset( $_GET['sg_message'] ) ? sanitize_key( wp_unslash( $_GET['sg_message'] ) ) : '';
-		$error   = isset( $_GET['sg_error'] ) ? sanitize_key( wp_unslash( $_GET['sg_error'] ) ) : '';
-		$undo    = isset( $_GET['sg_undo'] ) ? sanitize_key( wp_unslash( $_GET['sg_undo'] ) ) : '';
-		$count   = isset( $_GET['sg_count'] ) ? absint( wp_unslash( $_GET['sg_count'] ) ) : 0;
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$message = Request::key( 'axle_sg_message' );
+		$error   = Request::key( 'axle_sg_error' );
+		$undo    = Request::key( 'axle_sg_undo' );
+		$count   = absint( Request::text( 'axle_sg_count' ) );
 
 		$text = '';
 		switch ( $message ) {
@@ -122,20 +121,19 @@ final class TasksTab implements Service {
 		}
 
 		if ( '' !== $text ) {
-			$undo_link = SettingsPage::undo_link( $undo, 'tasks' );
 			printf(
-				'<div class="notice notice-success is-dismissible asg-notice" role="status"><p>%1$s%2$s</p></div>',
+				'<div class="notice notice-success is-dismissible axle-sg-notice" role="status"><p>%1$s %2$s</p></div>',
 				esc_html( $text ),
-				'' !== $undo_link ? ' ' . $undo_link : '' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built and escaped by SettingsPage::undo_link().
+				wp_kses( SettingsPage::undo_link( $undo, 'tasks' ), Html::allowed() )
 			);
 		}
 
 		if ( 'nothing_to_undo' === $error ) {
-			printf( '<div class="notice notice-error is-dismissible asg-notice" role="alert"><p>%s</p></div>', esc_html__( 'There is nothing to undo any more. The saved choice was kept for ten minutes.', 'axle-staging-guard' ) );
+			printf( '<div class="notice notice-error is-dismissible axle-sg-notice" role="alert"><p>%s</p></div>', esc_html__( 'There is nothing to undo any more. The saved choice was kept for ten minutes.', 'axle-staging-guard' ) );
 		}
 
 		if ( 'not_scheduled' === $error ) {
-			printf( '<div class="notice notice-error is-dismissible asg-notice" role="alert"><p>%s</p></div>', esc_html__( 'That task is not scheduled any more, so there was nothing to run. Reload the page to see the current list.', 'axle-staging-guard' ) );
+			printf( '<div class="notice notice-error is-dismissible axle-sg-notice" role="alert"><p>%s</p></div>', esc_html__( 'That task is not scheduled any more, so there was nothing to run. Reload the page to see the current list.', 'axle-staging-guard' ) );
 		}
 	}
 
@@ -150,11 +148,9 @@ final class TasksTab implements Service {
 		$held    = $tasks->held();
 		$today   = $log->count_since( time() - DAY_IN_SECONDS );
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Filters for a list; nothing is changed.
-		$search = isset( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
-		$view   = isset( $_GET['view'] ) ? sanitize_key( wp_unslash( $_GET['view'] ) ) : 'all';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
-		$view = in_array( $view, array( 'all', 'suggested', 'held' ), true ) ? $view : 'all';
+		$search = Request::text( 's' );
+		$view   = Request::key( 'view' );
+		$view   = in_array( $view, array( 'all', 'suggested', 'held' ), true ) ? $view : 'all';
 
 		$rows = array_filter(
 			$all,
@@ -183,26 +179,26 @@ final class TasksTab implements Service {
 				<span class="axle-stat__value"><?php echo esc_html( number_format_i18n( count( $all ) ) ); ?></span>
 				<span class="axle-stat__label"><?php esc_html_e( 'scheduled tasks', 'axle-staging-guard' ); ?></span>
 			</div>
-			<div class="axle-stat axle-stat--<?php echo $held ? 'good' : 'neutral'; ?>">
+			<div class="axle-stat axle-stat--<?php echo esc_attr( $held ? 'good' : 'neutral' ); ?>">
 				<span class="axle-stat__value"><?php echo esc_html( number_format_i18n( count( $held ) ) ); ?></span>
 				<span class="axle-stat__label"><?php esc_html_e( 'held on this copy', 'axle-staging-guard' ); ?></span>
 			</div>
-			<div class="axle-stat axle-stat--<?php echo $today ? 'warning' : 'neutral'; ?>">
+			<div class="axle-stat axle-stat--<?php echo esc_attr( $today ? 'warning' : 'neutral' ); ?>">
 				<span class="axle-stat__value"><?php echo esc_html( number_format_i18n( $today ) ); ?></span>
 				<span class="axle-stat__label"><?php esc_html_e( 'held in the last 24 hours', 'axle-staging-guard' ); ?></span>
 			</div>
 		</div>
 
-		<section class="axle-card asg-tasks">
+		<section class="axle-card axle-sg-tasks">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Tasks to hold', 'axle-staging-guard' ); ?></h2>
 
 			<form method="get" action="<?php echo esc_url( admin_url( 'tools.php' ) ); ?>" class="axle-toolbar">
 				<input type="hidden" name="page" value="<?php echo esc_attr( SettingsPage::SLUG ); ?>">
 				<input type="hidden" name="tab" value="tasks">
-				<label for="asg-task-search" class="screen-reader-text"><?php esc_html_e( 'Search tasks', 'axle-staging-guard' ); ?></label>
-				<input type="search" id="asg-task-search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php esc_attr_e( 'Search tasks', 'axle-staging-guard' ); ?>">
-				<label for="asg-task-view" class="screen-reader-text"><?php esc_html_e( 'Show', 'axle-staging-guard' ); ?></label>
-				<select id="asg-task-view" name="view">
+				<label for="axle-sg-task-search" class="screen-reader-text"><?php esc_html_e( 'Search tasks', 'axle-staging-guard' ); ?></label>
+				<input type="search" id="axle-sg-task-search" name="s" value="<?php echo esc_attr( $search ); ?>" placeholder="<?php esc_attr_e( 'Search tasks', 'axle-staging-guard' ); ?>">
+				<label for="axle-sg-task-view" class="screen-reader-text"><?php esc_html_e( 'Show', 'axle-staging-guard' ); ?></label>
+				<select id="axle-sg-task-view" name="view">
 					<option value="all" <?php selected( 'all', $view ); ?>><?php esc_html_e( 'All tasks', 'axle-staging-guard' ); ?></option>
 					<option value="suggested" <?php selected( 'suggested', $view ); ?>><?php esc_html_e( 'Suggested to hold', 'axle-staging-guard' ); ?></option>
 					<option value="held" <?php selected( 'held', $view ); ?>><?php esc_html_e( 'Held', 'axle-staging-guard' ); ?></option>
@@ -220,7 +216,7 @@ final class TasksTab implements Service {
 					<a class="button" href="<?php echo esc_url( add_query_arg( array( 'tab' => 'tasks' ), admin_url( 'tools.php?page=' . SettingsPage::SLUG ) ) ); ?>"><?php esc_html_e( 'Show all tasks', 'axle-staging-guard' ); ?></a>
 				</div>
 			<?php else : ?>
-				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="asg-tasks-form">
+				<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="axle-sg-tasks-form">
 					<?php wp_nonce_field( self::ACTION ); ?>
 					<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
 					<input type="hidden" name="task" value="save_tasks">
@@ -252,10 +248,10 @@ final class TasksTab implements Service {
 								$schedules = wp_get_schedules();
 								$repeats   = '' === $row['schedule'] ? __( 'Once', 'axle-staging-guard' ) : (string) ( $schedules[ $row['schedule'] ]['display'] ?? $row['schedule'] );
 								?>
-								<tr class="asg-task-row" data-hook="<?php echo esc_attr( $hook ); ?>">
+								<tr class="axle-sg-task-row" data-hook="<?php echo esc_attr( $hook ); ?>">
 									<td>
-										<input type="checkbox" form="asg-tasks-form" name="held[]" value="<?php echo esc_attr( $hook ); ?>" id="asg-hold-<?php echo esc_attr( md5( $hook ) ); ?>" <?php checked( $ticked ); ?> <?php disabled( $protected ); ?>>
-										<label class="screen-reader-text" for="asg-hold-<?php echo esc_attr( md5( $hook ) ); ?>">
+										<input type="checkbox" form="axle-sg-tasks-form" name="held[]" value="<?php echo esc_attr( $hook ); ?>" id="axle-sg-hold-<?php echo esc_attr( md5( $hook ) ); ?>" <?php checked( $ticked ); ?> <?php disabled( $protected ); ?>>
+										<label class="screen-reader-text" for="axle-sg-hold-<?php echo esc_attr( md5( $hook ) ); ?>">
 											<?php
 											echo esc_html(
 												sprintf(
@@ -268,7 +264,7 @@ final class TasksTab implements Service {
 										</label>
 									</td>
 									<td>
-										<code class="asg-hook"><?php echo esc_html( $hook ); ?></code>
+										<code class="axle-sg-hook"><?php echo esc_html( $hook ); ?></code>
 										<?php if ( $row['count'] > 1 ) : ?>
 											<br><small>
 												<?php
@@ -297,7 +293,7 @@ final class TasksTab implements Service {
 										<?php endif; ?>
 									</td>
 									<td><?php echo esc_html( \AryanX\Axle\StagingGuard\Cron\Tasks::owner_label( $tasks->owner( $hook ) ) ); ?></td>
-									<td><?php echo AxleUi::relative_time( (int) $row['next'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside relative_time(). ?></td>
+									<td><?php echo wp_kses( AxleUi::relative_time( (int) $row['next'] ), Html::allowed() ); ?></td>
 									<td><?php echo esc_html( $repeats ); ?></td>
 									<td>
 										<?php if ( $protected ) : ?>
@@ -314,7 +310,7 @@ final class TasksTab implements Service {
 										<?php
 										Confirm::render(
 											array(
-												'id'      => 'asg-run-' . md5( $hook ),
+												'id'      => 'axle-sg-run-' . md5( $hook ),
 												'action'  => self::ACTION,
 												'fields'  => array(
 													'task' => 'run_task',
@@ -337,7 +333,7 @@ final class TasksTab implements Service {
 					</table>
 				</div>
 				<p class="description"><?php esc_html_e( 'Held tasks stay on the schedule and show as late in Site Health. That is expected on a copy.', 'axle-staging-guard' ); ?></p>
-				<p><button type="submit" class="button button-primary" form="asg-tasks-form"><?php esc_html_e( 'Save held tasks', 'axle-staging-guard' ); ?></button></p>
+				<p><button type="submit" class="button button-primary" form="axle-sg-tasks-form"><?php esc_html_e( 'Save held tasks', 'axle-staging-guard' ); ?></button></p>
 			<?php endif; ?>
 		</section>
 
@@ -352,7 +348,7 @@ final class TasksTab implements Service {
 		$log     = $this->hold->log();
 		$entries = $log->all();
 		?>
-		<section class="axle-card asg-log">
+		<section class="axle-card axle-sg-log">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Held tasks', 'axle-staging-guard' ); ?></h2>
 			<?php if ( ! $entries ) : ?>
 				<div class="axle-empty">
@@ -373,12 +369,18 @@ final class TasksTab implements Service {
 						</thead>
 						<tbody>
 							<?php foreach ( $entries as $entry ) : ?>
-								<tr class="asg-held-row">
-									<td><?php echo AxleUi::relative_time( (int) $entry['time'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside relative_time(). ?></td>
-									<td><code class="asg-hook"><?php echo esc_html( $entry['hook'] ); ?></code></td>
+								<tr class="axle-sg-held-row">
+									<td><?php echo wp_kses( AxleUi::relative_time( (int) $entry['time'] ), Html::allowed() ); ?></td>
+									<td><code class="axle-sg-hook"><?php echo esc_html( $entry['hook'] ); ?></code></td>
 									<td><?php echo esc_html( \AryanX\Axle\StagingGuard\Cron\Tasks::owner_label( $entry['owner'] ) ); ?></td>
-									<td><?php echo AxleUi::relative_time( (int) $entry['due'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside relative_time(). ?></td>
-									<td><?php echo '' === $entry['args'] ? '<span class="axle-muted">' . esc_html__( 'None', 'axle-staging-guard' ) . '</span>' : esc_html( $entry['args'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped on both sides. ?></td>
+									<td><?php echo wp_kses( AxleUi::relative_time( (int) $entry['due'] ), Html::allowed() ); ?></td>
+									<td>
+										<?php if ( '' === $entry['args'] ) : ?>
+											<span class="axle-muted"><?php esc_html_e( 'None', 'axle-staging-guard' ); ?></span>
+										<?php else : ?>
+											<?php echo esc_html( $entry['args'] ); ?>
+										<?php endif; ?>
+									</td>
 									<td><span class="axle-badge axle-badge--warning"><?php esc_html_e( 'Held', 'axle-staging-guard' ); ?></span></td>
 								</tr>
 							<?php endforeach; ?>
@@ -406,7 +408,7 @@ final class TasksTab implements Service {
 				<?php
 				Confirm::render(
 					array(
-						'id'      => 'asg-clear-held',
+						'id'      => 'axle-sg-clear-held',
 						'action'  => self::ACTION,
 						'fields'  => array( 'task' => 'clear_held' ),
 						'open'    => __( 'Clear list', 'axle-staging-guard' ),
@@ -426,11 +428,11 @@ final class TasksTab implements Service {
 	 * Handles the forms on the tab.
 	 */
 	public function handle_form(): void {
+		check_admin_referer( self::ACTION );
+
 		if ( ! current_user_can( SettingsPage::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-staging-guard' ), 403 );
 		}
-
-		check_admin_referer( self::ACTION );
 
 		$task = isset( $_POST['task'] ) ? sanitize_key( wp_unslash( $_POST['task'] ) ) : '';
 		$args = array( 'tab' => 'tasks' );
@@ -450,25 +452,25 @@ final class TasksTab implements Service {
 
 				set_transient( $this->undo_key(), array( $previous, $decided ), 10 * MINUTE_IN_SECONDS );
 
-				$saved              = $this->hold->save( array_merge( $kept, $ticks ), $shown );
-				$args['sg_message'] = 'tasks_saved';
-				$args['sg_count']   = count( $saved );
-				$args['sg_undo']    = 'tasks';
+				$saved                   = $this->hold->save( array_merge( $kept, $ticks ), $shown );
+				$args['axle_sg_message'] = 'tasks_saved';
+				$args['axle_sg_count']   = count( $saved );
+				$args['axle_sg_undo']    = 'tasks';
 				break;
 
 			case 'run_task':
 				$hook   = isset( $_POST['hook'] ) ? sanitize_text_field( wp_unslash( $_POST['hook'] ) ) : '';
 				$result = in_array( $hook, array_keys( $this->hold->tasks()->hooks() ), true ) ? $this->hold->run_once( $hook ) : false;
 				if ( true === $result ) {
-					$args['sg_message'] = 'task_ran';
+					$args['axle_sg_message'] = 'task_ran';
 				} else {
-					$args['sg_error'] = 'not_scheduled';
+					$args['axle_sg_error'] = 'not_scheduled';
 				}
 				break;
 
 			case 'clear_held':
 				$this->hold->log()->clear();
-				$args['sg_message'] = 'tasks_cleared';
+				$args['axle_sg_message'] = 'tasks_cleared';
 				break;
 		}
 

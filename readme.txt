@@ -40,7 +40,7 @@ Axle Staging Guard prevents all five, on every copy that is not the live site.
 * Puts a password in front of the copy. Visitors who are not logged in see a small password screen instead of the site. It is off until you turn it on, and the screen is never cached or indexed. Logged-in users, IP addresses and paths you list (a health check, a webhook) skip it, and wrong passwords lock an address out for a while.
 * Makes share links for the gate: one named link per person ("For Priya at the client"), valid for 1 to 30 days, with the time it was last used in the list. Revoke a link and that person is out on their next page view. No account needed.
 * Lists every scheduled task (WP-Cron) with its owner and next run, and holds the ones you tick on staging, such as a weekly newsletter export or a subscription renewal. Tasks that look risky are ticked for you, but nothing is held until you save. A held task is listed with when it was due, never dropped silently, and you can run it once by hand. WordPress's own clean-up and privacy tasks cannot be held.
-* Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, you get a notice listing what changed, and each item has an Undo.
+* Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed, and each item has an Undo. Only that one setting changes: no plugin is activated or deactivated.
 * Adds Site Health checks that warn when email from a staging copy could still reach real people, when staging copies of the live site would not be detected, when a staging copy is open to anyone, and when tasks that look risky still run.
 * Has a Help tab on every screen and works with the keyboard and screen readers.
 
@@ -111,7 +111,7 @@ Use the `axle_staging_guard_environment` filter. It receives an array with `type
 
 = What if the live site moves to a new domain? =
 
-Then the production lock no longer matches, and the live site would count as staging. Axle Staging Guard warns about this on every admin screen and in Site Health, so it does not go unnoticed. Lock the new domain from Tools > Staging Guard, or list every live domain in `AXLE_STAGING_GUARD_PRODUCTION_HOSTS` so a move never trips it. `www.` and the bare domain already count as the same.
+Then the production lock no longer matches, and the live site would count as staging. The admin bar turns orange and says Staging on every screen, and Tools > Staging Guard and Site Health explain why, so it does not go unnoticed. Lock the new domain from Tools > Staging Guard, or list every live domain in `AXLE_STAGING_GUARD_PRODUCTION_HOSTS` so a move never trips it. `www.` and the bare domain already count as the same.
 
 = Does the email log keep personal data? =
 
@@ -143,7 +143,7 @@ Yes. Since this version, anonymous admin-ajax.php requests are behind the gate o
 
 = Which plugins can it put in test mode, and what exactly does it change? =
 
-WooPayments, Stripe for WooCommerce, PayPal Payments, the Gravity Forms Stripe Add-On and WP Mail SMTP. For each it changes one value: the plugin's own test-mode switch (for WP Mail SMTP, "Do Not Send"). Keys and every other setting are left alone, and the old value is kept so Undo puts it back. Other developers can add plugins with the `axle_staging_guard_test_mode_adapters` filter. It never changes anything on the live site: the switch only runs on a copy.
+WooPayments, Stripe for WooCommerce, PayPal Payments, the Gravity Forms Stripe Add-On and WP Mail SMTP. For each it changes one value: the plugin's own test-mode switch (for WP Mail SMTP, "Do Not Send"). Keys and every other setting are left alone, and the old value is kept so Undo puts it back. It never activates, deactivates or installs a plugin, and it only changes a setting the plugin already saved. Other developers can add plugins with the `axle_staging_guard_test_mode_adapters` filter. It never changes anything on the live site: the switch only runs on a copy.
 
 = Does the test-mode choice run again when I make a new copy? =
 

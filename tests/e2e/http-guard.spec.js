@@ -69,7 +69,7 @@ test.describe( 'Outgoing requests', () => {
 
 		// One row per distinct request, with the count.
 		await page.goto( LOGS );
-		const rows = page.locator( '.asg-http-row' );
+		const rows = page.locator( '.axle-sg-http-row' );
 		await expect( rows ).toHaveCount( 2 );
 		const crm = rows.filter( { hasText: 'crm.example-vendor.test' } );
 		await expect( crm.locator( 'td' ).nth( 1 ) ).toHaveText( 'POST crm.example-vendor.test/v2/contacts' );
@@ -85,8 +85,8 @@ test.describe( 'Outgoing requests', () => {
 
 		// The status card counts the different requests.
 		await page.goto( PAGE );
-		await expect( page.locator( '.asg-state' ).nth( 2 ) ).toContainText( 'Blocked except allowed hosts' );
-		await expect( page.locator( '.asg-state' ).nth( 2 ) ).toContainText( '2 different requests stopped or recorded' );
+		await expect( page.locator( '.axle-sg-state' ).nth( 2 ) ).toContainText( 'Blocked except allowed hosts' );
+		await expect( page.locator( '.axle-sg-state' ).nth( 2 ) ).toContainText( '2 different requests stopped or recorded' );
 	} );
 
 	test( 'the plugin that made the call is named', () => {
@@ -113,9 +113,9 @@ test.describe( 'Outgoing requests', () => {
 		expect( result.error ).not.toBe( 'axle_staging_guard_http_blocked' );
 
 		await page.goto( PAGE );
-		await expect( page.locator( '.asg-state' ).nth( 2 ) ).toContainText( 'Logged, not blocked' );
+		await expect( page.locator( '.axle-sg-state' ).nth( 2 ) ).toContainText( 'Logged, not blocked' );
 		await page.goto( LOGS );
-		const row = page.locator( '.asg-http-row' );
+		const row = page.locator( '.axle-sg-http-row' );
 		await expect( row ).toHaveCount( 1 );
 		await expect( row.locator( '.axle-badge' ) ).toHaveText( 'Logged' );
 	} );
@@ -133,16 +133,16 @@ test.describe( 'Outgoing requests', () => {
 		staging();
 		await page.goto( PAGE );
 
-		await expect( page.locator( '.asg-always' ) ).toContainText( 'wordpress.org, *.wordpress.org' );
+		await expect( page.locator( '.axle-sg-always' ) ).toContainText( 'wordpress.org, *.wordpress.org' );
 		await page.getByLabel( 'Block all except allowed hosts' ).check();
-		await page.locator( '#asg-http-allow' ).fill( 'https://Sandbox.PayPal.com/v1\n*.youragency.com\n*' );
-		await page.locator( '#asg-http-block' ).fill( 'api.stripe.com' );
+		await page.locator( '#axle-sg-http-allow' ).fill( 'https://Sandbox.PayPal.com/v1\n*.youragency.com\n*' );
+		await page.locator( '#axle-sg-http-block' ).fill( 'api.stripe.com' );
 		await page.getByRole( 'button', { name: 'Save settings' } ).click();
 
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved.' );
-		await expect( page.locator( '.asg-state' ).nth( 2 ) ).toContainText( 'Blocked except allowed hosts' );
-		await expect( page.locator( '#asg-http-allow' ) ).toHaveValue( 'sandbox.paypal.com\n*.youragency.com' );
-		await expect( page.locator( '#asg-http-block' ) ).toHaveValue( 'api.stripe.com' );
+		await expect( page.locator( '.axle-sg-state' ).nth( 2 ) ).toContainText( 'Blocked except allowed hosts' );
+		await expect( page.locator( '#axle-sg-http-allow' ) ).toHaveValue( 'sandbox.paypal.com\n*.youragency.com' );
+		await expect( page.locator( '#axle-sg-http-block' ) ).toHaveValue( 'api.stripe.com' );
 
 		const status = JSON.parse( wp( 'axle-staging-guard', 'status', '--format=json' ) );
 		expect( status ).toMatchObject( { http: 'block', http_allowlist: 'sandbox.paypal.com, *.youragency.com', http_blocklist: 'api.stripe.com' } );
@@ -156,9 +156,9 @@ test.describe( 'Outgoing requests', () => {
 		await page.goto( LOGS );
 
 		const check = async ( url ) => {
-			await page.locator( '#asg-test-url' ).fill( url );
+			await page.locator( '#axle-sg-test-url' ).fill( url );
 			await page.getByRole( 'button', { name: 'Test URL' } ).click();
-			return page.locator( '.asg-url-result' );
+			return page.locator( '.axle-sg-url-result' );
 		};
 
 		let result = await check( 'https://api.stripe.com/v1/charges?key=sk_live_SECRET' );
@@ -177,7 +177,7 @@ test.describe( 'Outgoing requests', () => {
 		await expect( result ).toContainText( 'Blocked: hooks.slack.com is on the blocklist.' );
 		await expect( result ).not.toContainText( 'abcdefghijklmnopqrstuv12' );
 
-		await expect( page.locator( '.asg-http-row' ) ).toHaveCount( 0 );
+		await expect( page.locator( '.axle-sg-http-row' ) ).toHaveCount( 0 );
 		expect( wp( 'axle-staging-guard', 'http-log', '--format=count' ) ).toBe( '0' );
 
 		// On the live site it says nothing happens there.
@@ -191,28 +191,28 @@ test.describe( 'Outgoing requests', () => {
 		staging( { http_mode: 'block' } );
 		request( 'https://clear.example-vendor.test/x' );
 		await page.goto( LOGS );
-		await expect( page.locator( '.asg-http-row' ) ).toHaveCount( 1 );
+		await expect( page.locator( '.axle-sg-http-row' ) ).toHaveCount( 1 );
 
-		const step = page.locator( '#asg-clear-http' );
-		await page.locator( '.asg-confirm-open', { hasText: 'Clear request list' } ).click();
+		const step = page.locator( '#axle-sg-clear-http' );
+		await page.locator( '.axle-sg-confirm-open', { hasText: 'Clear request list' } ).click();
 		await expect( step ).toContainText( 'cannot be undone' );
 		await step.getByRole( 'button', { name: 'Keep the list' } ).click();
 		await expect( step ).toBeHidden();
 		expect( wp( 'axle-staging-guard', 'http-log', '--format=count' ) ).toBe( '1' );
 
-		await page.locator( '.asg-confirm-open', { hasText: 'Clear request list' } ).click();
+		await page.locator( '.axle-sg-confirm-open', { hasText: 'Clear request list' } ).click();
 		await step.getByRole( 'button', { name: 'Clear request list' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Request list cleared.' );
-		await expect( page.locator( '.asg-http-log .axle-empty' ) ).toContainText( 'No outgoing request has been stopped or recorded yet' );
+		await expect( page.locator( '.axle-sg-http-log .axle-empty' ) ).toContainText( 'No outgoing request has been stopped or recorded yet' );
 	} );
 
 	test( 'allow all lists nothing, and an empty list says why', async ( { page } ) => {
 		staging( { http_mode: 'allow' } );
 		request( 'https://quiet.example-vendor.test/x' );
 		await page.goto( PAGE );
-		await expect( page.locator( '.asg-state' ).nth( 2 ) ).toContainText( 'Allowed' );
+		await expect( page.locator( '.axle-sg-state' ).nth( 2 ) ).toContainText( 'Allowed' );
 		await page.goto( LOGS );
-		await expect( page.locator( '.asg-http-log .axle-empty' ) ).toContainText( 'set to allow all' );
+		await expect( page.locator( '.axle-sg-http-log .axle-empty' ) ).toContainText( 'set to allow all' );
 	} );
 
 	test( 'constants in wp-config.php fix the settings and win over saved values', async ( { page } ) => {
@@ -225,11 +225,11 @@ test.describe( 'Outgoing requests', () => {
 
 		try {
 			await page.goto( PAGE );
-			await expect( page.locator( '.asg-state' ).nth( 2 ) ).toContainText( 'Blocked except allowed hosts' );
+			await expect( page.locator( '.axle-sg-state' ).nth( 2 ) ).toContainText( 'Blocked except allowed hosts' );
 			await expect( page.getByLabel( 'Block all except allowed hosts' ) ).toBeDisabled();
-			await expect( page.locator( '#asg-http-allow' ) ).toBeDisabled();
+			await expect( page.locator( '#axle-sg-http-allow' ) ).toBeDisabled();
 			// The blocklist is not fixed, so it stays editable.
-			await expect( page.locator( '#asg-http-block' ) ).toBeEnabled();
+			await expect( page.locator( '#axle-sg-http-block' ) ).toBeEnabled();
 			await expect( page.getByText( 'Greyed-out request settings are fixed in wp-config.php' ) ).toBeVisible();
 
 			expect( JSON.parse( wp( 'axle-staging-guard', 'status', '--format=json' ) ) ).toMatchObject( { http: 'block', http_allowlist: 'const.example-vendor.test, *.agency.test' } );
@@ -238,7 +238,7 @@ test.describe( 'Outgoing requests', () => {
 			expect( request( 'https://other.example-vendor.test/x' ).error ).toBe( 'axle_staging_guard_http_blocked' );
 
 			// Saving the card keeps the saved values for fixed fields.
-			await page.locator( '#asg-http-block' ).fill( 'blocked.example-vendor.test' );
+			await page.locator( '#axle-sg-http-block' ).fill( 'blocked.example-vendor.test' );
 			await page.getByRole( 'button', { name: 'Save settings' } ).click();
 			await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved.' );
 			expect( wpEval( `echo get_option( '${ OPTION }' )['http_mode'];` ) ).toBe( 'allow' );
@@ -316,7 +316,7 @@ test.describe( 'Outgoing requests', () => {
 		expect( wp( 'axle-staging-guard', 'http-log', '--format=count' ) ).toBe( '1' );
 	} );
 
-	test( 'abilities: an agent can read the mode, test a URL and read the request list', async ( { rest } ) => {
+	test( 'abilities: an agent can read the mode and test a URL, but not read the request list', async ( { rest } ) => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 		const run = ( name, method, input ) => rest( method, `/wp-abilities/v1/abilities/axle-staging-guard/${ name }/run${ input && 'GET' === method ? '?' + new URLSearchParams( Object.entries( input ).map( ( [ k, v ] ) => [ `input[${ k }]`, v ] ) ) : '' }`, input && 'GET' !== method ? { input } : undefined );
 
@@ -331,10 +331,9 @@ test.describe( 'Outgoing requests', () => {
 		expect( ( await run( 'test-url', 'GET', { url: 'https://api.wordpress.org/' } ) ).body ).toMatchObject( { result: 'allowed', reason: 'always_allowed' } );
 		expect( ( await run( 'test-url', 'GET', { url: 'not a url' } ) ).status ).toBeGreaterThanOrEqual( 400 );
 
+		// The request list is for wp-admin and WP-CLI: paths can carry keys.
 		request( 'https://agent.example-vendor.test/x' );
-		const log = await run( 'get-http-log', 'GET' );
-		expect( log.body ).toHaveLength( 1 );
-		expect( log.body[ 0 ] ).toMatchObject( { host: 'agent.example-vendor.test', path: '/x', action: 'blocked', count: 1, method: 'GET' } );
+		expect( ( await run( 'get-http-log', 'GET' ) ).status ).toBeGreaterThanOrEqual( 400 );
 	} );
 
 	test( 'old entries are purged with the email retention, and the list is bounded', () => {

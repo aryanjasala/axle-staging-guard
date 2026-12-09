@@ -8,6 +8,7 @@
 namespace AryanX\Axle\StagingGuard\Gate;
 
 use AryanX\Axle\StagingGuard\Admin\AxleUi;
+use AryanX\Axle\StagingGuard\Request;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -84,10 +85,11 @@ final class Screen {
 		$button = (string) apply_filters( 'axle_staging_guard_gate_button', __( 'Continue', 'axle-staging-guard' ) );
 
 		$body = sprintf(
-			'<form method="post" action=""><p><label for="axle-gate-password">%1$s</label><input type="password" id="axle-gate-password" name="%2$s" class="input" size="20" autocomplete="current-password" required%3$s></p><input type="hidden" name="_wpnonce" value="%4$s"><p class="submit"><button type="submit" class="button button-primary button-large"%3$s>%5$s</button></p></form>',
+			'<form method="post" action=""><p><label for="axle-gate-password">%1$s</label><input type="password" id="axle-gate-password" name="%2$s" class="input" size="20" autocomplete="current-password" required%3$s></p><input type="hidden" name="%4$s" value="%5$s"><p class="submit"><button type="submit" class="button button-primary button-large"%3$s>%6$s</button></p></form>',
 			esc_html( $label ),
 			esc_attr( Gate::FIELD ),
 			$locked ? ' disabled' : '',
+			esc_attr( Gate::NONCE_FIELD ),
 			esc_attr( $nonce ),
 			esc_html( $button )
 		);
@@ -117,9 +119,7 @@ final class Screen {
 	 * @return string
 	 */
 	private static function current_url(): string {
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only used to build a URL that is escaped on output.
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/';
-		$uri = remove_query_arg( Gate::LINK_PARAM, $uri );
+		$uri = remove_query_arg( Gate::LINK_PARAM, Request::uri() );
 
 		return home_url( '/' ) . ltrim( (string) wp_parse_url( $uri, PHP_URL_PATH ), '/' ) . ( '' !== (string) wp_parse_url( $uri, PHP_URL_QUERY ) ? '?' . wp_parse_url( $uri, PHP_URL_QUERY ) : '' );
 	}

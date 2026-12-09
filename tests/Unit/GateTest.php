@@ -37,6 +37,8 @@ final class GateTest extends TestCase {
 		Functions\when( 'home_url' )->justReturn( 'https://staging.example.test' );
 		Functions\when( 'wp_unslash' )->returnArg();
 		Functions\when( 'sanitize_text_field' )->returnArg();
+		// Core keeps a request path as it is; Brain Monkey's stub would add http://.
+		Functions\when( 'esc_url_raw' )->returnArg();
 		Functions\when( 'is_wp_error' )->alias( static fn( $thing ): bool => $thing instanceof \WP_Error );
 		Functions\when( 'wp_salt' )->justReturn( 'salt' );
 		Functions\when( 'is_user_logged_in' )->justReturn( false );

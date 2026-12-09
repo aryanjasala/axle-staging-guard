@@ -1,61 +1,61 @@
 /* Layout that only this plugin needs. Components come from axle-ui.css. */
 
-.asg-states {
+.axle-sg-states {
 	margin-bottom: 16px;
 }
 
-.asg-states .axle-badge {
+.axle-sg-states .axle-badge {
 	white-space: normal;
 	overflow-wrap: anywhere;
 }
 
-.asg-columns {
+.axle-sg-columns {
 	display: grid;
 	grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
 	gap: 16px;
 	align-items: start;
 }
 
-.asg-columns > .axle-card,
-.asg-main > .axle-card,
-.asg-side > .axle-card {
+.axle-sg-columns > .axle-card,
+.axle-sg-main > .axle-card,
+.axle-sg-side > .axle-card {
 	margin: 0;
 }
 
-.asg-main,
-.asg-side {
+.axle-sg-main,
+.axle-sg-side {
 	display: grid;
 	gap: 16px;
 }
 
-.asg-http-url {
+.axle-sg-http-url {
 	overflow-wrap: anywhere;
 }
 
-.asg-columns .form-table th {
+.axle-sg-columns .form-table th {
 	width: 160px;
 }
 
-.asg-indent {
+.axle-sg-indent {
 	margin: 4px 0 6px 24px;
 }
 
-.asg-inline-form {
+.axle-sg-inline-form {
 	display: flex;
 	gap: 6px;
 	flex-wrap: wrap;
 }
 
-.asg-inline-form .regular-text {
+.axle-sg-inline-form .regular-text {
 	flex: 1 1 200px;
 	width: auto;
 }
 
-.asg-log {
+.axle-sg-log {
 	margin-top: 16px;
 }
 
-.asg-log__body {
+.axle-sg-log__body {
 	white-space: pre-wrap;
 	max-height: 320px;
 	overflow: auto;
@@ -64,107 +64,107 @@
 	margin: 8px 0 0;
 }
 
-.asg-log summary {
+.axle-sg-log summary {
 	cursor: pointer;
 	text-decoration: underline;
 }
 
 /* The shared danger button text (#d63638) is 4.4:1 on core's button background before WordPress 7.0. */
-.asg-page .button.axle-button--danger {
+.axle-sg-page .button.axle-button--danger {
 	color: var(--axle-error-text);
 }
 
 @media screen and (max-width: 960px) {
-	.asg-columns {
+	.axle-sg-columns {
 		grid-template-columns: 1fr;
 	}
 
-	.asg-columns .form-table th {
+	.axle-sg-columns .form-table th {
 		width: auto;
 	}
 }
 
 /* Four status cards fit in one row on a wide screen. */
-.asg-states.axle-grid {
+.axle-sg-states.axle-grid {
 	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
 
 /* Share links and held tasks. */
-.asg-row-actions {
+.axle-sg-row-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
 	align-items: flex-start;
 }
 
-.asg-row-actions .asg-link-url {
+.axle-sg-row-actions .axle-sg-link-url {
 	flex: 1 1 220px;
 	min-width: 0;
 	max-width: 320px;
 }
 
-.asg-confirm-form {
+.axle-sg-confirm-form {
 	display: block;
 }
 
-.asg-confirm-form .asg-confirm {
+.axle-sg-confirm-form .axle-sg-confirm {
 	margin-top: 8px;
 	min-width: 240px;
 }
 
-.asg-hook {
+.axle-sg-hook {
 	overflow-wrap: anywhere;
 }
 
-.asg-links .axle-toolbar,
-.asg-tasks .axle-toolbar {
+.axle-sg-links .axle-toolbar,
+.axle-sg-tasks .axle-toolbar {
 	margin-bottom: 16px;
 }
 
-.asg-link-created input[readonly] {
+.axle-sg-link-created input[readonly] {
 	width: min(100%, 560px);
 }
 
-.asg-steps {
+.axle-sg-steps {
 	margin-bottom: 16px;
 }
 
 /* Share links on a phone: Name, Status and the buttons. Expiry, last use and visits are on the wider screens. */
 @media screen and (max-width: 782px) {
-	.asg-links .asg-hide-narrow {
+	.axle-sg-links .axle-sg-hide-narrow {
 		display: none;
 	}
 
-	.asg-row-actions .asg-link-url {
+	.axle-sg-row-actions .axle-sg-link-url {
 		max-width: none;
 	}
 }
 
 /* Test mode recipe. */
-.asg-test-list {
+.axle-sg-test-list {
 	margin: 0;
 	padding: 0;
 	list-style: none;
 }
 
-.asg-test-list li {
+.axle-sg-test-list li {
 	padding: 8px 0;
 	border-bottom: 1px solid var(--axle-line, #dcdcde);
 }
 
-.asg-test-list li:last-child {
+.axle-sg-test-list li:last-child {
 	border-bottom: 0;
 }
 
-.asg-test-list .axle-badge {
+.axle-sg-test-list .axle-badge {
 	margin-left: 8px;
 }
 
-.asg-test-results .row-actions.visible {
+.axle-sg-test-results .row-actions.visible {
 	position: static;
 	left: auto;
 }
 
-.asg-test-results .asg-button-form {
+.axle-sg-test-results .axle-sg-button-form {
 	margin-top: 12px;
 }

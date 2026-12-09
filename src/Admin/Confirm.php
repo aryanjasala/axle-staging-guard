@@ -37,7 +37,7 @@ final class Confirm {
 	public static function render( array $args ): void {
 		$args   = array_merge(
 			array(
-				'id'      => 'asg-confirm',
+				'id'      => 'axle-sg-confirm',
 				'action'  => '',
 				'fields'  => array(),
 				'open'    => '',
@@ -53,18 +53,22 @@ final class Confirm {
 		$danger = 'danger' === $args['style'];
 		$id     = sanitize_html_class( (string) $args['id'] );
 		?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="asg-confirm-form">
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="axle-sg-confirm-form">
 			<?php wp_nonce_field( (string) $args['action'] ); ?>
 			<input type="hidden" name="action" value="<?php echo esc_attr( (string) $args['action'] ); ?>">
 			<?php foreach ( (array) $args['fields'] as $name => $value ) : ?>
 				<input type="hidden" name="<?php echo esc_attr( (string) $name ); ?>" value="<?php echo esc_attr( (string) $value ); ?>">
 			<?php endforeach; ?>
-			<button type="button" class="<?php echo esc_attr( (string) $args['class'] ); ?> asg-confirm-open"<?php echo '' !== $args['label'] ? ' aria-label="' . esc_attr( (string) $args['label'] ) . '"' : ''; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped on the same line. ?> aria-expanded="false" aria-controls="<?php echo esc_attr( $id ); ?>" hidden><?php echo esc_html( (string) $args['open'] ); ?></button>
-			<div class="axle-confirm<?php echo $danger ? ' axle-confirm--danger' : ''; ?> asg-confirm" id="<?php echo esc_attr( $id ); ?>" role="group" aria-labelledby="<?php echo esc_attr( $id ); ?>-text">
+			<?php if ( '' !== $args['label'] ) : ?>
+				<button type="button" class="<?php echo esc_attr( (string) $args['class'] ); ?> axle-sg-confirm-open" aria-label="<?php echo esc_attr( (string) $args['label'] ); ?>" aria-expanded="false" aria-controls="<?php echo esc_attr( $id ); ?>" hidden><?php echo esc_html( (string) $args['open'] ); ?></button>
+			<?php else : ?>
+				<button type="button" class="<?php echo esc_attr( (string) $args['class'] ); ?> axle-sg-confirm-open" aria-expanded="false" aria-controls="<?php echo esc_attr( $id ); ?>" hidden><?php echo esc_html( (string) $args['open'] ); ?></button>
+			<?php endif; ?>
+			<div class="<?php echo esc_attr( $danger ? 'axle-confirm axle-confirm--danger axle-sg-confirm' : 'axle-confirm axle-sg-confirm' ); ?>" id="<?php echo esc_attr( $id ); ?>" role="group" aria-labelledby="<?php echo esc_attr( $id ); ?>-text">
 				<p id="<?php echo esc_attr( $id ); ?>-text"><?php echo esc_html( (string) $args['message'] ); ?></p>
 				<div class="axle-actions">
-					<button type="submit" class="button<?php echo $danger ? ' axle-button--danger' : ''; ?>"><?php echo esc_html( (string) $args['submit'] ); ?></button>
-					<button type="button" class="button asg-confirm-cancel" hidden><?php echo esc_html( (string) $args['cancel'] ); ?></button>
+					<button type="submit" class="<?php echo esc_attr( $danger ? 'button axle-button--danger' : 'button' ); ?>"><?php echo esc_html( (string) $args['submit'] ); ?></button>
+					<button type="button" class="button axle-sg-confirm-cancel" hidden><?php echo esc_html( (string) $args['cancel'] ); ?></button>
 				</div>
 			</div>
 		</form>

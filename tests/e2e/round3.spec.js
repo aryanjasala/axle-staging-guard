@@ -107,11 +107,11 @@ test.describe( 'Round 3', () => {
 		await expect( page.getByRole( 'button', { name: /^Save/ } ) ).toHaveCount( 1 );
 		await expect( page.getByRole( 'link', { name: 'Logs' } ).first() ).toBeVisible();
 		await expect( page.locator( '.nav-tab' ) ).toHaveCount( 4 );
-		await expect( page.locator( '#asg-test-url, #asg-test-to, .asg-log' ) ).toHaveCount( 0 );
+		await expect( page.locator( '#axle-sg-test-url, #axle-sg-test-to, .axle-sg-log' ) ).toHaveCount( 0 );
 
 		await page.goto( '/wp-admin/tools.php?page=axle-staging-guard&tab=logs' );
-		await expect( page.locator( '#asg-test-url' ) ).toBeVisible();
-		await expect( page.locator( '#asg-test-to' ) ).toBeVisible();
-		await expect( page.locator( '.asg-log' ) ).toHaveCount( 2 );
+		await expect( page.locator( '#axle-sg-test-url' ) ).toBeVisible();
+		await expect( page.locator( '#axle-sg-test-to' ) ).toBeVisible();
+		await expect( page.locator( '.axle-sg-log' ) ).toHaveCount( 2 );
 	} );
 } );

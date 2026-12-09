@@ -14,6 +14,7 @@ function axle_staging_guard_uninstall_site(): void {
 	wp_clear_scheduled_hook( 'axle_staging_guard_purge_log' );
 	delete_option( 'axle_staging_guard_settings' );
 	delete_option( 'axle_staging_guard_mail_log' );
+	delete_option( 'axle_staging_guard_test_mode_lock' );
 	delete_transient( 'axle_sg_held_tick' );
 
 	// Counters for wrong gate passwords and the short-lived "Undo" and "test a URL" states.

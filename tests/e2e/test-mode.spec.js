@@ -23,7 +23,7 @@ test.describe( 'Test mode on every copy', () => {
 	test( 'ticked on live does nothing there, then a copy switches once, keeps the keys, and each item can be undone', async ( { page } ) => {
 		live();
 		await page.goto( PAGE );
-		const card = page.locator( '#asg-test-mode' );
+		const card = page.locator( '#axle-sg-test-mode' );
 		await expect( card ).toContainText( 'Stripe for WooCommerce' );
 		await expect( card.locator( '.axle-badge' ).first() ).toHaveText( 'Live' );
 		await card.getByLabel( 'Stripe for WooCommerce' ).check();
@@ -34,15 +34,19 @@ test.describe( 'Test mode on every copy', () => {
 		// On the live site nothing changes, however many requests come.
 		await page.goto( '/wp-admin/' );
 		expect( mode() ).toBe( 'no' );
-		await expect( page.locator( '.asg-test-results' ) ).toHaveCount( 0 );
+		await expect( page.locator( '.axle-sg-test-results' ) ).toHaveCount( 0 );
 
 		// The database lands on a copy: the first request switches it.
 		copy();
 		await page.goto( '/wp-admin/index.php' );
 		expect( mode() ).toBe( 'yes' );
 		expect( wpEval( `echo get_option( '${ STRIPE }' )['secret_key'];` ) ).toBe( 'sk_live_keep_me' );
-		const notice = page.locator( '.asg-notice' ).filter( { hasText: 'switched to test mode' } );
+		// The notice is on the plugin's own screen only, never across wp-admin.
+		await expect( page.locator( '.axle-sg-notice' ).filter( { hasText: 'switched to test mode' } ) ).toHaveCount( 0 );
+		await page.goto( PAGE );
+		const notice = page.locator( '.axle-sg-notice' ).filter( { hasText: 'switched to test mode' } );
 		await expect( notice ).toContainText( 'Stripe for WooCommerce' );
+		await expect( notice ).toHaveClass( /is-dismissible/ );
 
 		// Switched once: a person who sets it live again on this copy is not overruled by the next request.
 		wpEval( `$o = get_option( '${ STRIPE }' ); $o['testmode'] = 'no'; update_option( '${ STRIPE }', $o );` );
@@ -52,7 +56,7 @@ test.describe( 'Test mode on every copy', () => {
 
 		// The Guards tab keeps the table, and Undo is a row action that restores the old value.
 		await page.goto( PAGE );
-		const results = page.locator( '.asg-test-results' );
+		const results = page.locator( '.axle-sg-test-results' );
 		await expect( results ).toContainText( 'Switched to test mode' );
 		await results.getByRole( 'link', { name: 'Undo' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Undone' );
@@ -60,19 +64,19 @@ test.describe( 'Test mode on every copy', () => {
 		await page.goto( '/wp-admin/index.php' );
 		expect( mode() ).toBe( 'no' );
 		await page.goto( PAGE );
-		await expect( page.locator( '.asg-test-results' ) ).toContainText( 'Undone: back to what it was' );
+		await expect( page.locator( '.axle-sg-test-results' ) ).toContainText( 'Undone: back to what it was' );
 	} );
 
 	test( '"Got it" hides the notice for good', async ( { page } ) => {
 		live();
 		wpEval( `$s = (array) get_option( '${ OPTION }', array() ); $s['test_mode'] = array( 'items' => array( 'stripe-for-woocommerce' ) ); update_option( '${ OPTION }', $s, false );` );
 		copy();
-		await page.goto( '/wp-admin/index.php' );
-		const notice = page.locator( '.asg-notice' ).filter( { hasText: 'switched to test mode' } );
+		await page.goto( PAGE );
+		const notice = page.locator( '.axle-sg-notice' ).filter( { hasText: 'switched to test mode' } );
 		await expect( notice ).toBeVisible();
 		await notice.getByRole( 'link', { name: 'Got it' } ).click();
-		await page.goto( '/wp-admin/index.php' );
-		await expect( page.locator( '.asg-notice' ).filter( { hasText: 'switched to test mode' } ) ).toHaveCount( 0 );
+		await page.goto( PAGE );
+		await expect( page.locator( '.axle-sg-notice' ).filter( { hasText: 'switched to test mode' } ) ).toHaveCount( 0 );
 		expect( mode() ).toBe( 'yes' );
 	} );
 
@@ -80,8 +84,8 @@ test.describe( 'Test mode on every copy', () => {
 		live();
 		wpEval( `get_role( 'administrator' )->remove_cap( 'manage_woocommerce' );` );
 		await page.goto( PAGE );
-		await expect( page.locator( '#asg-test-mode' ).getByLabel( 'Stripe for WooCommerce' ) ).toHaveCount( 0 );
-		await expect( page.locator( '#asg-test-mode' ) ).toContainText( 'No supported plugin is set up' );
+		await expect( page.locator( '#axle-sg-test-mode' ).getByLabel( 'Stripe for WooCommerce' ) ).toHaveCount( 0 );
+		await expect( page.locator( '#axle-sg-test-mode' ) ).toContainText( 'No supported plugin is set up' );
 	} );
 
 	test( 'Site Health lists live settings that remain on a copy', async ( { page } ) => {
@@ -107,24 +111,25 @@ test.describe( 'Test mode on every copy', () => {
 		expect( () => wp( 'axle-staging-guard', 'test-mode', 'tick', 'nonsense' ) ).toThrow( /Unknown item/ );
 	} );
 
-	test( 'abilities list the items, set the recipe and undo a switch', async ( { rest } ) => {
+	test( 'abilities list the items, and cannot tick, switch or undo them', async ( { rest } ) => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 		live();
 		const run = ( name, method, input ) => rest( method, `/wp-abilities/v1/abilities/axle-staging-guard/${ name }/run`, input ? { input } : undefined );
 
-		const set = await run( 'set-test-mode-recipe', 'POST', { items: [ 'stripe-for-woocommerce' ] } );
-		expect( set.status ).toBe( 200 );
-		expect( set.body.items.find( ( item ) => item.id === 'stripe-for-woocommerce' ) ).toMatchObject( { ticked: true, mode: 'live' } );
+		expect( ( await run( 'set-test-mode-recipe', 'POST', { items: [ 'stripe-for-woocommerce' ] } ) ).status ).toBeGreaterThanOrEqual( 400 );
+		wp( 'axle-staging-guard', 'test-mode', 'tick', 'stripe-for-woocommerce' );
 
-		const refused = await run( 'apply-test-mode', 'POST' );
-		expect( refused.status ).toBeGreaterThanOrEqual( 400 );
-		expect( mode() ).toBe( 'no' );
+		const listed = await run( 'list-test-mode', 'GET' );
+		expect( listed.status ).toBe( 200 );
+		expect( listed.body.items.find( ( item ) => item.id === 'stripe-for-woocommerce' ) ).toMatchObject( { ticked: true, mode: 'live' } );
+		expect( JSON.stringify( listed.body ) ).not.toContain( 'sk_live' );
 
 		copy();
-		expect( ( await rest( 'DELETE', '/wp-abilities/v1/abilities/axle-staging-guard/undo-test-mode/run?input[id]=stripe-for-woocommerce' ) ).status ).toBe( 200 );
-		expect( mode() ).toBe( 'no' );
-		const annotations = JSON.parse( wpEval( `echo wp_json_encode( array_map( function ( $n ) { return wp_get_ability( 'axle-staging-guard/' . $n )->get_meta()['annotations']; }, array( 'list-test-mode', 'undo-test-mode' ) ) );` ) );
-		expect( annotations[ 0 ].readonly ).toBe( true );
-		expect( annotations[ 1 ].destructive ).toBe( true );
+		expect( ( await run( 'apply-test-mode', 'POST' ) ).status ).toBeGreaterThanOrEqual( 400 );
+		expect( ( await rest( 'DELETE', '/wp-abilities/v1/abilities/axle-staging-guard/undo-test-mode/run?input[id]=stripe-for-woocommerce' ) ).status ).toBeGreaterThanOrEqual( 400 );
+		// The first request on the copy switched it, as ticked on the live site; nothing an agent did.
+		expect( mode() ).toBe( 'yes' );
+		const annotations = JSON.parse( wpEval( `echo wp_json_encode( wp_get_ability( 'axle-staging-guard/list-test-mode' )->get_meta()['annotations'] );` ) );
+		expect( annotations.readonly ).toBe( true );
 	} );
 } );

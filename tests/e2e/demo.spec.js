@@ -27,28 +27,28 @@ test( 'demo: a staging copy blocks, then redirects, its email', async ( { browse
 
 			// Email from a staging copy is stopped and logged.
 			await demo.click( page.getByRole( 'link', { name: 'Logs' } ).first(), 300 );
-			await demo.type( page.locator( '#asg-test-to' ), 'customer@example.com' );
+			await demo.type( page.locator( '#axle-sg-test-to' ), 'customer@example.com' );
 			await demo.click( page.getByRole( 'button', { name: 'Send', exact: true } ), 300 );
-			await expect( page.locator( '.asg-test-result' ) ).toContainText( 'Test email blocked' );
-			await demo.moveTo( page.locator( '.asg-log__row' ).first().locator( '.axle-badge' ) );
+			await expect( page.locator( '.axle-sg-test-result' ) ).toContainText( 'Test email blocked' );
+			await demo.moveTo( page.locator( '.axle-sg-log__row' ).first().locator( '.axle-badge' ) );
 			await demo.pause( 1800 );
 
 			// Or sent to one test inbox instead.
 			await demo.click( page.getByRole( 'link', { name: 'Guards' } ).first(), 300 );
-			await page.locator( '#asg-redirect-to' ).scrollIntoViewIfNeeded();
+			await page.locator( '#axle-sg-redirect-to' ).scrollIntoViewIfNeeded();
 			await demo.click( page.getByLabel( 'Send everything to one test address' ), 300 );
-			await demo.type( page.locator( '#asg-redirect-to' ), 'qa@youragency.com' );
+			await demo.type( page.locator( '#axle-sg-redirect-to' ), 'qa@youragency.com' );
 			await demo.click( page.getByRole( 'button', { name: 'Save settings' } ), 300 );
 			await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved' );
 			await page.evaluate( () => window.scrollTo( 0, 0 ) );
-			await demo.moveTo( page.locator( '.asg-state' ).nth( 1 ) );
+			await demo.moveTo( page.locator( '.axle-sg-state' ).nth( 1 ) );
 			await demo.pause( 1200 );
 
 			await demo.click( page.getByRole( 'link', { name: 'Logs' } ).first(), 300 );
-			await demo.type( page.locator( '#asg-test-to' ), 'customer@example.com' );
+			await demo.type( page.locator( '#axle-sg-test-to' ), 'customer@example.com' );
 			await demo.click( page.getByRole( 'button', { name: 'Send', exact: true } ), 300 );
-			await expect( page.locator( '.asg-log__row' ).first().locator( '.axle-badge' ) ).toHaveText( 'Redirected' );
-			await demo.moveTo( page.locator( '.asg-log__row' ).first().locator( '.axle-badge' ) );
+			await expect( page.locator( '.axle-sg-log__row' ).first().locator( '.axle-badge' ) ).toHaveText( 'Redirected' );
+			await demo.moveTo( page.locator( '.axle-sg-log__row' ).first().locator( '.axle-badge' ) );
 			await demo.pause( 2000 );
 		} );
 	} finally {

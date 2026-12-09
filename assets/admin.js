@@ -34,10 +34,10 @@
 	}
 
 	// Confirm steps: hidden until asked for, and focus moves into them and back.
-	document.querySelectorAll( '.asg-confirm-form' ).forEach( function ( form ) {
-		var opener = form.querySelector( '.asg-confirm-open' );
-		var step = form.querySelector( '.asg-confirm' );
-		var cancel = form.querySelector( '.asg-confirm-cancel' );
+	document.querySelectorAll( '.axle-sg-confirm-form' ).forEach( function ( form ) {
+		var opener = form.querySelector( '.axle-sg-confirm-open' );
+		var step = form.querySelector( '.axle-sg-confirm' );
+		var cancel = form.querySelector( '.axle-sg-confirm-cancel' );
 
 		if ( ! opener || ! step || ! cancel ) {
 			return;
@@ -76,8 +76,8 @@
 	} );
 
 	// Copy buttons.
-	document.querySelectorAll( '.asg-copy' ).forEach( function ( button ) {
-		var source = document.querySelector( button.getAttribute( 'data-asg-copy' ) );
+	document.querySelectorAll( '.axle-sg-copy' ).forEach( function ( button ) {
+		var source = document.querySelector( button.getAttribute( 'data-axle-sg-copy' ) );
 
 		if ( ! source ) {
 			return;
@@ -108,7 +108,7 @@
 	} );
 
 	// Say what happened after an action, for people who cannot see the notice appear.
-	document.querySelectorAll( '.asg-notice' ).forEach( function ( notice ) {
+	document.querySelectorAll( '.axle-sg-notice' ).forEach( function ( notice ) {
 		var text = notice.querySelector( 'p' );
 		if ( text ) {
 			announce( text.textContent.replace( /\s+/g, ' ' ).trim() );
