@@ -18,6 +18,9 @@ const gated = ( extra = '' ) => {
 // A visitor with no login and no cookies.
 const visitor = () => playwrightRequest.newContext( { baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, maxRedirects: 0 } );
 
+// The nonce of the gate form. Newer WordPress prints attributes in a different order, so find the field first.
+const gateNonce = ( html ) => html.match( /<input[^>]*name="axle_gate_nonce"[^>]*>/ )[ 0 ].match( /value="([^"]+)"/ )[ 1 ];
+
 const settings = () => JSON.parse( wpEval( `echo wp_json_encode( get_option( '${ OPTION }' ) );` ) );
 
 test.describe( 'Password gate', () => {
@@ -103,7 +106,7 @@ test.describe( 'Password gate', () => {
 		expect( ( await anyone.get( '/wp-login.php' ) ).status() ).toBe( 200 );
 
 		// Wrong password: the screen says so and counts the try.
-		const nonce = ( await ( await anyone.get( '/' ) ).text() ).match( /name="axle_gate_nonce" value="([^"]+)"/ )[ 1 ];
+		const nonce = gateNonce( await ( await anyone.get( '/' ) ).text() );
 		const wrong = await anyone.post( '/', { form: { axle_gate_password: 'nope', axle_gate_nonce: nonce } } );
 		expect( wrong.status() ).toBe( 401 );
 		expect( await wrong.text() ).toContain( 'That password is not right.' );
@@ -128,7 +131,7 @@ test.describe( 'Password gate', () => {
 	test( 'five wrong passwords lock an address out, even for the right one', async () => {
 		gated();
 		const anyone = await visitor();
-		const nonce = ( await ( await anyone.get( '/' ) ).text() ).match( /name="axle_gate_nonce" value="([^"]+)"/ )[ 1 ];
+		const nonce = gateNonce( await ( await anyone.get( '/' ) ).text() );
 
 		for ( let i = 0; i < 5; i++ ) {
 			await anyone.post( '/', { form: { axle_gate_password: 'wrong ' + i, axle_gate_nonce: nonce } } );
