@@ -12,6 +12,7 @@ use AryanX\Axle\StagingGuard\Environment;
 use AryanX\Axle\StagingGuard\Gate\Gate;
 use AryanX\Axle\StagingGuard\Http\Guard as HttpGuard;
 use AryanX\Axle\StagingGuard\Http\Rules as HttpRules;
+use AryanX\Axle\StagingGuard\Live\PushCheck;
 use AryanX\Axle\StagingGuard\Mail\Guard;
 use AryanX\Axle\StagingGuard\Request;
 use AryanX\Axle\StagingGuard\Service;
@@ -101,6 +102,13 @@ final class SettingsPage implements Service {
 	private Recipe $test_mode;
 
 	/**
+	 * Catches a staging database pushed to the live site.
+	 *
+	 * @var PushCheck
+	 */
+	private PushCheck $push;
+
+	/**
 	 * Sets up the screen.
 	 *
 	 * @param Settings    $settings    Saved settings.
@@ -110,8 +118,9 @@ final class SettingsPage implements Service {
 	 * @param Gate        $gate        The password gate.
 	 * @param Hold        $hold        Holds scheduled tasks.
 	 * @param Recipe      $test_mode   The test-mode recipe.
+	 * @param PushCheck   $push        Catches a staging database pushed to the live site.
 	 */
-	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode ) {
+	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode, PushCheck $push ) {
 		$this->settings    = $settings;
 		$this->environment = $environment;
 		$this->mail        = $mail;
@@ -119,6 +128,7 @@ final class SettingsPage implements Service {
 		$this->gate        = $gate;
 		$this->hold        = $hold;
 		$this->test_mode   = $test_mode;
+		$this->push        = $push;
 		$this->gate_tab    = new GateTab( $settings, $environment, $gate );
 		$this->tasks_tab   = new TasksTab( $settings, $environment, $hold );
 	}
@@ -981,36 +991,86 @@ final class SettingsPage implements Service {
 	}
 
 	/**
-	 * Prints the warning about test-mode values a copy left on the live site, with the one-click fix. Live site only.
+	 * Prints what a copy's database brought to the live site, with the one-click fix. Live site only.
 	 */
 	private function render_live_values(): void {
-		$found = $this->test_mode->leftovers();
+		$found = $this->push->findings();
 
 		if ( ! $found ) {
 			return;
 		}
+
+		$seen    = $this->push->found_at();
+		$overdue = isset( $found[ PushCheck::HELD ] ) ? $this->push->overdue_held() : array();
+		$fixable = array_filter( wp_list_pluck( $found, 'restorable' ) );
 		?>
 		<section class="axle-card axle-card--danger axle-sg-live-values" aria-labelledby="axle-sg-live-values-title">
-			<h2 class="axle-card__title" id="axle-sg-live-values-title"><?php esc_html_e( 'Test mode from a staging copy is on the live site', 'axle-staging-guard' ); ?></h2>
-			<p><?php esc_html_e( 'Staging Guard switched these to test mode on a copy of this site, and they came here with the copy\'s database, for example when staging was pushed to live. While they stay, real payments through them fail, or no email goes out.', 'axle-staging-guard' ); ?></p>
-			<ul class="ul-disc">
-				<?php foreach ( $found as $item ) : ?>
-					<li><?php echo esc_html( $item['label'] ); ?></li>
+			<h2 class="axle-card__title" id="axle-sg-live-values-title"><?php esc_html_e( 'Settings from a staging copy are on the live site', 'axle-staging-guard' ); ?></h2>
+			<p>
+				<?php
+				if ( $this->push->stamp_found() ) {
+					echo wp_kses(
+						sprintf(
+							/* translators: %s: how long ago, such as "2 hours ago". */
+							esc_html__( 'This database last ran on a staging copy: staging was pushed to the live site, or a copy was restored here. Staging Guard noticed it %s. These came with it:', 'axle-staging-guard' ),
+							AxleUi::relative_time( $seen > 0 ? $seen : time() )
+						),
+						Html::allowed()
+					);
+				} else {
+					esc_html_e( 'Staging Guard switched these to test mode on a copy of this site, and they came here with the copy\'s database, for example when staging was pushed to live:', 'axle-staging-guard' );
+				}
+				?>
+			</p>
+			<ul class="ul-disc axle-sg-live-list">
+				<?php foreach ( $found as $id => $item ) : ?>
+					<li data-finding="<?php echo esc_attr( (string) $id ); ?>">
+						<strong><?php echo esc_html( $item['label'] ); ?>:</strong> <?php echo esc_html( $item['now'] ); ?>
+						<br><span class="description">
+							<?php
+							echo esc_html(
+								$item['restorable']
+									/* translators: %s: what the setting goes back to, such as "Live mode, as before the copy." */
+									? sprintf( __( 'Puts back: %s', 'axle-staging-guard' ), $item['back'] )
+									/* translators: %s: where to change the setting, such as "Turn it off under Settings > Reading." */
+									: sprintf( __( 'The live value is not known, so it is not changed. %s', 'axle-staging-guard' ), $item['how'] )
+							);
+							?>
+						</span>
+					</li>
 				<?php endforeach; ?>
 			</ul>
+			<?php if ( $overdue ) : ?>
+				<p>
+					<?php
+					echo esc_html(
+						sprintf(
+							/* translators: %s: names of scheduled tasks, separated by commas. */
+							__( 'The copy held these tasks, so their runs are overdue here and start on the next cron run: %s. If the live site already ran them before the push, check them now.', 'axle-staging-guard' ),
+							implode( ', ', array_slice( $overdue, 0, 5 ) ) . ( count( $overdue ) > 5 ? '...' : '' )
+						)
+					);
+					?>
+				</p>
+			<?php endif; ?>
 			<p class="description">
 				<?php
 				$minutes = max( 1, (int) round( $this->test_mode->restore_undo_seconds() / MINUTE_IN_SECONDS ) );
 				echo esc_html(
 					sprintf(
 						/* translators: %d: number of minutes. */
-						_n( 'Each setting goes back to the value it had before the copy switched it. Nothing else changes, and you can undo it for %d minute.', 'Each setting goes back to the value it had before the copy switched it. Nothing else changes, and you can undo it for %d minutes.', $minutes, 'axle-staging-guard' ),
+						_n( 'Each setting goes back to the value the live site had before the copy was made. Nothing else changes, and you can undo it for %d minute. If these values are meant to stay, keep them: Staging Guard then takes them as the live site\'s own.', 'Each setting goes back to the value the live site had before the copy was made. Nothing else changes, and you can undo it for %d minutes. If these values are meant to stay, keep them: Staging Guard then takes them as the live site\'s own.', $minutes, 'axle-staging-guard' ),
 						$minutes
 					)
 				);
 				?>
 			</p>
-			<?php $this->render_button( 'restore_live', __( 'Put the live values back', 'axle-staging-guard' ) ); ?>
+			<div class="axle-actions">
+				<?php if ( $fixable ) : ?>
+					<?php $this->render_button( 'restore_live', __( 'Put the live values back', 'axle-staging-guard' ), 'button button-primary' ); ?>
+				<?php endif; ?>
+				<?php $this->render_button( 'keep_live', __( 'Keep these values', 'axle-staging-guard' ) ); ?>
+			</div>
 		</section>
 		<?php
 	}
@@ -1029,14 +1089,15 @@ final class SettingsPage implements Service {
 	 *
 	 * @param string $task  Task name.
 	 * @param string $label Button text.
+	 * @param string $classes Button classes.
 	 */
-	private function render_button( string $task, string $label ): void {
+	private function render_button( string $task, string $label, string $classes = 'button' ): void {
 		?>
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="axle-sg-button-form">
 			<?php wp_nonce_field( self::ACTION ); ?>
 			<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
 			<input type="hidden" name="task" value="<?php echo esc_attr( $task ); ?>">
-			<button type="submit" class="button"><?php echo esc_html( $label ); ?></button>
+			<button type="submit" class="<?php echo esc_attr( $classes ); ?>"><?php echo esc_html( $label ); ?></button>
 		</form>
 		<?php
 	}
@@ -1186,7 +1247,7 @@ final class SettingsPage implements Service {
 				break;
 
 			case 'live_values':
-				if ( is_wp_error( $this->test_mode->undo_restore() ) ) {
+				if ( is_wp_error( $this->push->undo() ) ) {
 					$args['axle_sg_error'] = 'nothing_to_undo';
 				}
 				break;
@@ -1229,6 +1290,7 @@ final class SettingsPage implements Service {
 			'steps_hidden' => __( 'The Get started card is hidden for you.', 'axle-staging-guard' ),
 			'tm_applied'   => __( 'The waiting items were switched. The table shows what each plugin reads now.', 'axle-staging-guard' ),
 			'live_values'  => __( 'The live values are back.', 'axle-staging-guard' ),
+			'live_kept'    => __( 'Kept. Staging Guard takes these values as the live site\'s own now.', 'axle-staging-guard' ),
 		);
 		$errors   = array(
 			'bad_url'         => __( 'That is not a valid http or https address.', 'axle-staging-guard' ),
@@ -1366,7 +1428,7 @@ final class SettingsPage implements Service {
 				break;
 
 			case 'restore_live':
-				$result = $this->test_mode->restore_live( true );
+				$result = $this->push->restore( true );
 				if ( $result['restored'] ) {
 					$args['axle_sg_message'] = 'live_values';
 					$args['axle_sg_undo']    = 'live_values';
@@ -1374,6 +1436,12 @@ final class SettingsPage implements Service {
 				if ( $result['failed'] ) {
 					$args['axle_sg_error'] = 'live_failed';
 				}
+				break;
+
+			case 'keep_live':
+				$this->test_mode->keep_leftovers( true );
+				$this->push->keep();
+				$args['axle_sg_message'] = 'live_kept';
 				break;
 
 			case 'test_email':

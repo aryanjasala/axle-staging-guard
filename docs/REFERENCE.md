@@ -102,7 +102,8 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_test_mode_applied` | action | `( string $id, array $changes )`. A copy switched one item to test mode and the plugin reads test mode back. Each change has `option`, `path`, `had`, `old` and `new` |
 | `axle_staging_guard_test_mode_failed` | action | `( string $id, array $changes )`. A copy switched one item but the plugin itself still reads live. `$changes` is what was written; Undo puts it back |
 | `axle_staging_guard_live_values_undo_seconds` | filter | `( int $seconds )`. How long Undo can put test values back on the live site after "Put the live values back". Default 600 |
-| `axle_staging_guard_live_values_restored` | action | `( string[] $items, string[] $still )`. On the live site, a person put back the live values of test-mode settings a copy left there. `$still` lists items the plugin still reads as test mode |
+| `axle_staging_guard_live_values_restored` | action | `( string[] $items, string[] $still )`. On the live site, a person put back the live values of settings a copy left there. `$items` holds test-mode item ids, `search-engines`, `password-gate` and `held-tasks`. `$still` lists items the plugin still reads as test mode |
+| `axle_staging_guard_staging_values_found` | action | `( array $found )`. On the first request on the live site after a copy's database came back to it. Finding id => `label`, `kind` (`test`, `mail`, `search`, `gate`, `held`), `now`, `back`, `restorable` and `how`. Fires once per push, for an alert or a log |
 | `axle_staging_guard_test_mode_finished` | action | `( string[] $items )`. A copy finished switching its ticked items |
 | `axle_staging_guard_test_mode_undone` | action | `( string $id )`. A person put an item back to what it was |
 | `axle_staging_guard_cron_protected_hooks` | filter | `( string[] $hooks )`. Scheduled hooks that are never held. Remove one to allow holding it. Names starting `wp_privacy_` or `recovery_mode_` are protected as well |
@@ -174,7 +175,7 @@ wp axle-staging-guard test-mode tick <id>...        # run on the live site: ever
 wp axle-staging-guard test-mode untick <id>...
 wp axle-staging-guard test-mode run                 # switch the ticked items now, on this copy (refused on live)
 wp axle-staging-guard test-mode undo <id>           # put one item back to what it was
-wp axle-staging-guard test-mode restore-live        # on the live site: put back live values a copy left here (refused on copies)
+wp axle-staging-guard test-mode restore-live        # on the live site: put back the live values of everything a copy left here (refused on copies)
 
 wp axle-staging-guard hold list [--format=table|csv|json|ids|count]      # every scheduled task and whether it is held
 wp axle-staging-guard hold add <hook>...
@@ -226,11 +227,31 @@ A copy of the live database still holds the live site's payment and mail setting
 
 **Test mode that came back to live.** A copy's database pushed to live brings the values the copy switched, and the record of each switch. On the live site, an item counts when its option still holds the test value the copy wrote and the plugin itself reads test mode. Tools > Staging Guard > Guards then shows a red card naming each one, the item's badge reads "Test mode on the live site" (never green), and Site Health lists it as critical. "Put the live values back" writes each value back to what the copy recorded before its switch, or removes it when it did not exist, and nothing else. Undo is offered for ten minutes. The copy's record of each item is set aside, so the next copy switches it again. A value someone changed since is left alone. Only items the person manages are shown and put back. Nothing is shown outside the plugin's screen and Site Health.
 
+## A staging database on the live site
+
+A push from staging to live (a host's "push to live", WP Staging Pro, WP Migrate) or a copy's backup restored on live brings everything the copy changed. Staging Guard catches it on the first request.
+
+**How it knows.** On its first request, a copy (any site where the guards are on) writes a stamp into the plugin's settings: when, and a hash of its domain, so a search-replace on the way back cannot rewrite it. The live site never writes a stamp. Instead it keeps a note of its own values for the switches a copy tends to change: each supported plugin's test-mode switch (only that value, never a key), `blog_public`, and this plugin's gate switch and held list. The note is taken on the first request after this version, again whenever one of those options is saved, and once a day on an admin request. A copy never changes it, so the note in a copy's database is the live site's values from when the copy was made. Setting the production lock on a domain drops any stamp: the database is that site's own from then on.
+
+**What the first request does.** When the live site finds a stamp, it compares the values with its note and names what came from the copy. It stores what it found and fires `axle_staging_guard_staging_values_found` once. Nothing is changed. When nothing differs, the stamp is dropped without a word.
+
+| Finding | Named when | Put back to |
+| --- | --- | --- |
+| A payment plugin in test mode | the plugin reads test mode and the note says live | the noted value, or the value the copy's recipe recorded before its switch |
+| WP Mail SMTP sends nothing | "Do Not Send" is on and the note says off, whether the recipe or a person turned it on | the noted value |
+| Search engines | "Discourage search engines" is on and the note says off | on |
+| Password gate | on, and the note says off. It never runs on the live site, but every new copy would start with the copy's gate | off |
+| Held tasks | the held list differs from the note. Runs the copy held are overdue on live and start on the next cron run, which the card says | the noted list |
+
+A switch the live site had on itself (a shop in test mode before launch, search engines kept out) is never named. Without a note (a copy made before this version), test mode and "Discourage search engines" are still named, but not changed, since the live value is not known.
+
+**On the screen.** Tools > Staging Guard > Guards shows a red card with each finding and what it goes back to. "Put the live values back" writes the live values and nothing else; a value someone changed since is left alone. Undo is offered for ten minutes (`axle_staging_guard_live_values_undo_seconds`). "Keep these values" takes them as the live site's own: the stamp goes and the note is taken again. Only items the person manages are shown and put back. Site Health on the live site lists the findings, and `wp axle-staging-guard test-mode restore-live` puts them back from the command line.
+
 **Tell people.** A dismissible notice on Tools > Staging Guard lists what the first request changed, with an Undo link for each item and a "Got it" button. The Guards tab keeps a "What changed on this copy" table with the same Undo row actions. Undo puts the old value back, and the item is not switched again on that copy. Ticking it again lets it switch.
 
 **Who can do what.** Tick, untick, undo and "Switch the waiting items now" need the Staging Guard capability and the plugin's own capability for that item (`manage_woocommerce` for the WooCommerce gateways). People without it do not see the item, and saving or switching never changes an item they cannot manage.
 
-**Site Health.** On a copy, "Test mode could not be confirmed on this copy" (critical) lists ticked plugins whose switch the plugin does not use, and "Live payment or mail settings are still on this copy" lists plugins that are set up and not in test mode, ticked or not, leaving out plugins held off the copy. On the live site, "Test mode from a staging copy is on the live site" (critical) lists the values a copy left there.
+**Site Health.** On a copy, "Test mode could not be confirmed on this copy" (critical) lists ticked plugins whose switch the plugin does not use, and "Live payment or mail settings are still on this copy" lists plugins that are set up and not in test mode, ticked or not, leaving out plugins held off the copy. On the live site, "Settings from a staging copy are on the live site" lists what a copy left there: critical for test mode, no email and "Discourage search engines", recommended when only the gate or the held list came along.
 
 **Adding a plugin.** Use `axle_staging_guard_test_mode_adapters`. An adapter is data: `label`, `note`, `capability` and one or more `changes`, each with the `option`, the `path` to one value inside it and the `test` value.
 
@@ -311,6 +332,8 @@ Everything else is left to the allowlist on purpose: other private network addre
 | `axle_sg_held` posts (private) | One per held run: task name, when it was due, owner and a summary of its arguments. Deleted after 7 days, and never more than 1,000 |
 | Settings option, gate keys | The password hash, the signing secret, the allowed IPs and paths, and the share links: name, dates, visits and who made it. Links expired for 30 days are removed |
 | `axle_sg_gate_fail_*` transients | Wrong password counters, under a hash of the address, for 15 minutes |
+| Settings option, push keys | A copy's stamp (time and a domain hash), the live site's note of its switches (each plugin's test-mode value, `blog_public`, the gate switch and the held list, never a key), what the last push brought and the Undo record |
+| `axle_sg_live_values_noted` transient | That the live site noted its values today |
 
 The `axle_staging_guard_purge_log` cron event runs hourly. Uninstalling removes all of it on every site of a multisite network.
 

@@ -23,6 +23,7 @@ use AryanX\Axle\StagingGuard\Gate\Links;
 use AryanX\Axle\StagingGuard\Health\SiteHealth;
 use AryanX\Axle\StagingGuard\Http\Guard as HttpGuard;
 use AryanX\Axle\StagingGuard\Http\Log as HttpLog;
+use AryanX\Axle\StagingGuard\Live\PushCheck;
 use AryanX\Axle\StagingGuard\Mail\Guard;
 use AryanX\Axle\StagingGuard\Mail\Log;
 use AryanX\Axle\StagingGuard\Search\Robots;
@@ -96,6 +97,13 @@ final class Plugin {
 	private Recipe $test_mode;
 
 	/**
+	 * Catches a staging database pushed to the live site.
+	 *
+	 * @var PushCheck
+	 */
+	private PushCheck $push;
+
+	/**
 	 * Runs once when the plugin is activated.
 	 *
 	 * A fresh install starts with outgoing requests set to "log only": nothing
@@ -140,6 +148,7 @@ final class Plugin {
 		$this->gate        = new Gate( $this->settings, $this->environment, new Links( $this->settings ) );
 		$this->hold        = new Hold( $this->settings, new Tasks( $this->settings ), new CronLog( $this->mail->log() ) );
 		$this->test_mode   = new Recipe( $this->settings, $this->environment );
+		$this->push        = new PushCheck( $this->settings, $this->environment, $this->test_mode, $this->hold->tasks() );
 	}
 
 	/**
@@ -160,8 +169,10 @@ final class Plugin {
 			$this->http->log(),
 			$this->hold->log(),
 			$this->gate->links(),
-			new SettingsPage( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode ),
-			new SiteHealth( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode ),
+			// Stamps every copy on its first request, and on the live site catches a copy's database that came back.
+			$this->push,
+			new SettingsPage( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push ),
+			new SiteHealth( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push ),
 			new LockNotice( $this->environment ),
 			new Abilities( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode ),
 		);
@@ -194,7 +205,7 @@ final class Plugin {
 			\WP_CLI::add_command( 'axle-staging-guard gate', new GateCommand( $this->settings, $this->gate ) );
 			\WP_CLI::add_command( 'axle-staging-guard gate link', new LinkCommand( $this->gate ) );
 			\WP_CLI::add_command( 'axle-staging-guard hold', new HoldCommand( $this->settings, $this->hold ) );
-			\WP_CLI::add_command( 'axle-staging-guard test-mode', new TestModeCommand( $this->test_mode, $this->environment ) );
+			\WP_CLI::add_command( 'axle-staging-guard test-mode', new TestModeCommand( $this->test_mode, $this->environment, $this->push ) );
 		}
 	}
 }

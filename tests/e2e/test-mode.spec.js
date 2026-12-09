@@ -77,7 +77,7 @@ test.describe( 'Test mode on every copy', () => {
 
 		// Never across wp-admin: only on the plugin's own screen and in Site Health.
 		await page.goto( '/wp-admin/index.php' );
-		await expect( page.getByText( 'Test mode from a staging copy is on the live site' ) ).toHaveCount( 0 );
+		await expect( page.getByText( 'Settings from a staging copy are on the live site' ) ).toHaveCount( 0 );
 
 		await page.goto( PAGE );
 		const warning = page.locator( '.axle-sg-live-values' );
@@ -89,7 +89,7 @@ test.describe( 'Test mode on every copy', () => {
 		await expect( badge ).toHaveClass( /axle-badge--warning/ );
 
 		await page.goto( '/wp-admin/site-health.php' );
-		await expect( page.getByRole( 'button', { name: /Test mode from a staging copy is on the live site/ } ) ).toBeVisible();
+		await expect( page.getByRole( 'button', { name: /Settings from a staging copy are on the live site/ } ) ).toBeVisible();
 
 		await page.goto( PAGE );
 		await warning.getByRole( 'button', { name: 'Put the live values back' } ).click();
@@ -107,7 +107,7 @@ test.describe( 'Test mode on every copy', () => {
 		expect( wp( 'axle-staging-guard', 'test-mode', 'restore-live' ) ).toContain( 'Live values are back: stripe-for-woocommerce, wp-mail-smtp' );
 		expect( mode() ).toBe( 'no' );
 		await page.goto( '/wp-admin/site-health.php' );
-		await expect( page.getByText( 'No test mode from a staging copy on the live site' ) ).toHaveCount( 1 );
+		await expect( page.getByText( 'No settings from a staging copy on the live site' ) ).toHaveCount( 1 );
 
 		copy();
 		expect( () => wp( 'axle-staging-guard', 'test-mode', 'restore-live' ) ).toThrow( /not the live site/ );

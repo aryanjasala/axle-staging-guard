@@ -650,9 +650,10 @@ final class Recipe implements Service {
 	 * for ten minutes (filterable).
 	 *
 	 * @param bool $only_allowed Whether to touch only the items the current user manages. False for WP-CLI.
+	 * @param bool $notify       Whether to fire the restored action. Live\PushCheck fires one for everything it put back.
 	 * @return array{restored: string[], failed: string[]} Items put back, and items the plugin still reads as test mode.
 	 */
-	public function restore_live( bool $only_allowed = true ): array {
+	public function restore_live( bool $only_allowed = true, bool $notify = true ): array {
 		$result = array(
 			'restored' => array(),
 			'failed'   => array(),
@@ -693,15 +694,37 @@ final class Recipe implements Service {
 		);
 		$this->save_state( $state );
 
-		/**
-		 * Fires after a person puts back the live values of test-mode settings a copy left on the live site.
-		 *
-		 * @param string[] $items Item ids put back.
-		 * @param string[] $still Item ids the plugin still reads as test mode.
-		 */
-		do_action( 'axle_staging_guard_live_values_restored', $result['restored'], $result['failed'] );
+		if ( $notify ) {
+			/** This action is documented in src/Live/PushCheck.php */
+			do_action( 'axle_staging_guard_live_values_restored', $result['restored'], $result['failed'] );
+		}
 
 		return $result;
+	}
+
+	/**
+	 * Keeps the test-mode values a copy left on the live site, on purpose.
+	 *
+	 * Live only. Nothing is written to the plugins: the copy's record of each
+	 * item is set aside, so the item is no longer named, and the next copy
+	 * switches it again.
+	 *
+	 * @param bool $only_allowed Whether to touch only the items the current user manages.
+	 * @return string[] The items kept.
+	 */
+	public function keep_leftovers( bool $only_allowed = true ): array {
+		$found = $this->leftovers( $only_allowed );
+		if ( ! $found ) {
+			return array();
+		}
+
+		$state = $this->state();
+		foreach ( array_keys( $found ) as $id ) {
+			unset( $state['applied']['items'][ $id ] );
+		}
+		$this->save_state( $state );
+
+		return array_keys( $found );
 	}
 
 	/**

@@ -12,6 +12,7 @@ use AryanX\Axle\StagingGuard\Cron\Hold;
 use AryanX\Axle\StagingGuard\Environment;
 use AryanX\Axle\StagingGuard\Gate\Gate;
 use AryanX\Axle\StagingGuard\Http\Guard as HttpGuard;
+use AryanX\Axle\StagingGuard\Live\PushCheck;
 use AryanX\Axle\StagingGuard\Mail\Guard;
 use AryanX\Axle\StagingGuard\Service;
 use AryanX\Axle\StagingGuard\Settings;
@@ -74,6 +75,13 @@ final class SiteHealth implements Service {
 	private Recipe $test_mode;
 
 	/**
+	 * Catches a staging database pushed to the live site.
+	 *
+	 * @var PushCheck
+	 */
+	private PushCheck $push;
+
+	/**
 	 * Sets up the check.
 	 *
 	 * @param Settings    $settings    Saved settings.
@@ -83,8 +91,9 @@ final class SiteHealth implements Service {
 	 * @param Gate        $gate        The password gate.
 	 * @param Hold        $hold        Holds scheduled tasks.
 	 * @param Recipe      $test_mode   The test-mode recipe.
+	 * @param PushCheck   $push        Catches a staging database pushed to the live site.
 	 */
-	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode ) {
+	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode, PushCheck $push ) {
 		$this->settings    = $settings;
 		$this->environment = $environment;
 		$this->mail        = $mail;
@@ -92,6 +101,7 @@ final class SiteHealth implements Service {
 		$this->gate        = $gate;
 		$this->hold        = $hold;
 		$this->test_mode   = $test_mode;
+		$this->push        = $push;
 	}
 
 	/**
@@ -130,7 +140,7 @@ final class SiteHealth implements Service {
 		} else {
 			// A copy's database pushed back to live brings the test-mode values the copy switched.
 			$tests['direct']['axle_staging_guard_live_values'] = array(
-				'label' => __( 'Axle Staging Guard test mode on the live site', 'axle-staging-guard' ),
+				'label' => __( 'Axle Staging Guard settings from a copy on the live site', 'axle-staging-guard' ),
 				'test'  => array( $this, 'run_live_values' ),
 			);
 		}
@@ -139,30 +149,33 @@ final class SiteHealth implements Service {
 	}
 
 	/**
-	 * Tests whether test-mode values a copy switched are on the live site.
+	 * Tests whether a copy's database brought test mode, "Discourage search engines" or its own choices to the live site.
 	 *
 	 * @return array Site Health result.
 	 */
 	public function run_live_values(): array {
 		$action = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG ) ), esc_html__( 'Put the live values back', 'axle-staging-guard' ) );
-		// Every item counts here, also those the viewer does not manage: the site is broken either way.
-		$found = $this->test_mode->leftovers( false );
+		// Everything counts here, also what the viewer does not manage: the site is affected either way.
+		$found = $this->push->findings( false );
 
 		if ( $found ) {
+			$lines = array();
+			foreach ( $found as $item ) {
+				$lines[] = $item['label'] . ': ' . $item['now'];
+			}
+			// Test mode, no email and no search engines hurt the live site now. The gate and the held list only shape the next copy.
+			$hurts = array_intersect( wp_list_pluck( $found, 'kind' ), array( 'test', 'mail', 'search' ) );
+
 			return $this->result(
-				'critical',
-				__( 'Test mode from a staging copy is on the live site', 'axle-staging-guard' ),
-				sprintf(
-					/* translators: %s: names of plugins, separated by commas. */
-					__( 'Staging Guard switched these to test mode on a copy of this site, and they came here with the copy\'s database: %s. While they stay, real payments through them fail, or no email goes out. Tools > Staging Guard puts the live values back in one click.', 'axle-staging-guard' ),
-					implode( ', ', wp_list_pluck( $found, 'label' ) )
-				),
+				$hurts ? 'critical' : 'recommended',
+				__( 'Settings from a staging copy are on the live site', 'axle-staging-guard' ),
+				__( 'This database came from a copy of the site, for example when staging was pushed to live, and brought these with it:', 'axle-staging-guard' ) . ' ' . implode( ' ', $lines ) . ' ' . __( 'Tools > Staging Guard puts the live values back in one click.', 'axle-staging-guard' ),
 				$action,
 				'axle_staging_guard_live_values'
 			);
 		}
 
-		return $this->result( 'good', __( 'No test mode from a staging copy on the live site', 'axle-staging-guard' ), __( 'None of the settings Staging Guard switches on copies is in test mode here because of a copy.', 'axle-staging-guard' ), '', 'axle_staging_guard_live_values' );
+		return $this->result( 'good', __( 'No settings from a staging copy on the live site', 'axle-staging-guard' ), __( 'None of the settings a copy switches or tends to change came to the live site with a copy\'s database.', 'axle-staging-guard' ), '', 'axle_staging_guard_live_values' );
 	}
 
 	/**

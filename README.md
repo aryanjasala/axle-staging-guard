@@ -44,6 +44,7 @@ Every agency has a staging story: a copy of the live database goes to staging an
 - **Share links**: a named, timed link (1 to 30 days) that lets one person in without the password. The list shows when each was last used, and a revoked link ends access on the next page view
 - **Scheduled tasks**: see every WP-Cron task and Action Scheduler hook (subscription renewals, webhook deliveries) with its owner and next run, tick the ones to hold on staging, and run one by hand. Held tasks are listed, never silently dropped
 - **Admin bar** colored by environment, and `[Staging]` at the start of every browser tab title
+- **Staging database on the live site**: each copy stamps its database, and the live site notes its own values. When staging is pushed to live, the first request names what came with it (test mode, WP Mail SMTP sending nothing, "Discourage search engines", the copy's gate and held tasks) on Tools > Staging Guard and in Site Health, with one click to put live back and Undo
 - **Production lock**: mark the live site once, and every database copy on another domain counts as staging, even when a copied wp-config.php says production
 - **Site Health** checks that warn when email could still reach real people, when a staging copy is open to anyone, when risky tasks still run and when live payment or mail settings remain on a copy
 - **Family answer**: other Axle plugins ask `AxleUi::environment_type()` ('is this live?'), and this plugin answers staging for a copy it found by lock or hosts, where core says production
