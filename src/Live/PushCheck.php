@@ -192,8 +192,8 @@ final class PushCheck implements Service {
 	 * @param mixed $option Option name.
 	 */
 	public function option_changed( $option ): void {
-		// The adapters have translated labels, which must not load before init.
-		if ( ! is_string( $option ) || ! did_action( 'init' ) ) {
+		// The adapters have translated labels, which must not load before init. A copy never notes anything.
+		if ( ! is_string( $option ) || ! did_action( 'init' ) || $this->environment->is_guarded() ) {
 			return;
 		}
 
