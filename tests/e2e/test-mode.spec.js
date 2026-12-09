@@ -54,9 +54,10 @@ test.describe( 'Test mode on every copy', () => {
 		expect( wpEval( `echo implode( ',', array_keys( apply_filters( 'woocommerce_available_payment_gateways', array( 'ppcp-gateway' => 1, 'ppcp-credit-card-gateway' => 1, 'cod' => 1 ) ) ) );` ) ).toBe( 'cod' );
 		expect( wpEval( `$r = wp_remote_get( 'https://api-m.paypal.com/v1/oauth2/token' ); echo is_wp_error( $r ) ? $r->get_error_code() : 'sent';` ) ).toBe( 'axle_staging_guard_http_blocked' );
 
-		// Site Health does not ask to switch it: it is kept off this copy.
+		// Site Health does not ask to switch PayPal: it is kept off this copy. Stripe, live and not ticked, is still listed.
 		await page.goto( '/wp-admin/site-health.php' );
-		await expect( page.getByText( 'No live payment or mail settings found on this copy' ) ).toHaveCount( 1 );
+		await page.getByRole( 'button', { name: /Live payment or mail settings are still on this copy/ } ).click();
+		await expect( page.getByText( 'These plugins are not in test mode on this copy: Stripe for WooCommerce.' ) ).toBeVisible();
 
 		// Undo lets PayPal back on this copy.
 		await page.goto( PAGE );
