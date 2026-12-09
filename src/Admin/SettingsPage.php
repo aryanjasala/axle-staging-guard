@@ -1051,8 +1051,14 @@ final class SettingsPage implements Service {
 			return;
 		}
 		?>
-		<section class="axle-card axle-sg-steps" aria-labelledby="axle-sg-steps-title">
+		<section class="axle-card axle-card--dismissible axle-sg-steps" aria-labelledby="axle-sg-steps-title">
 			<h2 class="axle-card__title" id="axle-sg-steps-title"><?php esc_html_e( 'Get started', 'axle-staging-guard' ); ?></h2>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<?php wp_nonce_field( self::ACTION ); ?>
+				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
+				<input type="hidden" name="task" value="dismiss_steps">
+				<?php AxleUi::dismiss_button(); ?>
+			</form>
 			<ol class="axle-steps">
 				<?php foreach ( $steps as $step ) : ?>
 					<li class="axle-step">
@@ -1068,7 +1074,6 @@ final class SettingsPage implements Service {
 					</li>
 				<?php endforeach; ?>
 			</ol>
-			<?php $this->render_button( 'dismiss_steps', __( 'Hide this card', 'axle-staging-guard' ) ); ?>
 		</section>
 		<?php
 	}

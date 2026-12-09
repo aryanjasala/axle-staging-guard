@@ -264,7 +264,7 @@ final class TasksTab implements Service {
 										</label>
 									</td>
 									<td>
-										<code class="axle-sg-hook"><?php echo esc_html( $hook ); ?></code>
+										<code class="axle-code axle-sg-hook"><?php echo esc_html( $hook ); ?></code>
 										<?php if ( $row['count'] > 1 ) : ?>
 											<br><small>
 												<?php
@@ -371,7 +371,7 @@ final class TasksTab implements Service {
 							<?php foreach ( $entries as $entry ) : ?>
 								<tr class="axle-sg-held-row">
 									<td><?php echo wp_kses( AxleUi::relative_time( (int) $entry['time'] ), Html::allowed() ); ?></td>
-									<td><code class="axle-sg-hook"><?php echo esc_html( $entry['hook'] ); ?></code></td>
+									<td><code class="axle-code axle-sg-hook"><?php echo esc_html( $entry['hook'] ); ?></code></td>
 									<td><?php echo esc_html( \AryanX\Axle\StagingGuard\Cron\Tasks::owner_label( $entry['owner'] ) ); ?></td>
 									<td><?php echo wp_kses( AxleUi::relative_time( (int) $entry['due'] ), Html::allowed() ); ?></td>
 									<td>
