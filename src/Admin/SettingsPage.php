@@ -441,23 +441,53 @@ final class SettingsPage implements Service {
 				</div>
 
 				<div class="axle-sg-side">
-					<?php if ( 'constant' !== $this->environment->source() ) : ?>
-						<section class="axle-card">
-							<h2 class="axle-card__title" id="axle-sg-lock"><?php esc_html_e( 'Production lock', 'axle-staging-guard' ); ?></h2>
-							<p><?php esc_html_e( 'Set this once on the live site. Every copy of its database on another domain is then treated as staging, with no change to wp-config.php.', 'axle-staging-guard' ); ?></p>
-							<?php
-							if ( $this->environment->is_locked() ) {
-								$this->render_button( 'unlock', __( 'Remove production lock', 'axle-staging-guard' ) );
-							} else {
-								/* translators: %s: domain name. */
-								$this->render_button( 'lock', sprintf( __( 'This is the live site: lock to %s', 'axle-staging-guard' ), $this->environment->domain() ) );
-							}
-							?>
-						</section>
-					<?php endif; ?>
+					<section class="axle-card axle-sg-lock">
+						<h2 class="axle-card__title" id="axle-sg-lock"><?php esc_html_e( 'Production lock', 'axle-staging-guard' ); ?></h2>
+						<?php $this->render_lock(); ?>
+					</section>
 				</div>
 			</div>
 		<?php
+	}
+
+	/**
+	 * Prints the production lock card. It shows on every site, also when WP_ENVIRONMENT_TYPE is set.
+	 */
+	private function render_lock(): void {
+		$guarded = $this->environment->is_guarded();
+
+		if ( $this->environment->is_locked() ) {
+			echo '<p>' . esc_html( $guarded ? __( 'The lock names the live site\'s domain, and this is not it, so this copy counts as staging.', 'axle-staging-guard' ) : __( 'Set on this domain. Every copy of this database on another domain counts as staging, whatever its wp-config.php says.', 'axle-staging-guard' ) ) . '</p>';
+			Confirm::render(
+				array(
+					'id'      => 'axle-sg-unlock',
+					'action'  => self::ACTION,
+					'fields'  => array( 'task' => 'unlock' ),
+					'open'    => __( 'Remove production lock', 'axle-staging-guard' ),
+					'message' => $guarded
+						? __( 'Every guard on this copy turns off, and email from it goes to real people. You can undo it on the next screen.', 'axle-staging-guard' )
+						: __( 'Copies of this site are then no longer told apart from the live site, unless WP_ENVIRONMENT_TYPE or AXLE_STAGING_GUARD_PRODUCTION_HOSTS says so. You can undo it on the next screen.', 'axle-staging-guard' ),
+					'submit'  => __( 'Remove the lock', 'axle-staging-guard' ),
+					'cancel'  => __( 'Keep the lock', 'axle-staging-guard' ),
+					'style'   => '',
+					'class'   => 'button',
+				)
+			);
+			return;
+		}
+
+		if ( $guarded ) {
+			// Locking here would name this copy as the live site, and the lock travels with the database.
+			echo '<p>' . esc_html__( 'This copy already counts as staging. Set the lock on the live site, so every copy of its database is told apart, with no change to wp-config.php.', 'axle-staging-guard' ) . '</p>';
+			return;
+		}
+
+		echo '<p>' . esc_html__( 'Set this once on the live site. Every copy of its database on another domain is then treated as staging, with no change to wp-config.php.', 'axle-staging-guard' ) . '</p>';
+		if ( 'constant' === $this->environment->source() ) {
+			echo '<p class="description">' . esc_html__( 'WP_ENVIRONMENT_TYPE says production here. A host\'s "clone site" or a backup restored elsewhere copies wp-config.php too, so the copy would say production as well. The lock tells it apart.', 'axle-staging-guard' ) . '</p>';
+		}
+		/* translators: %s: domain name. */
+		$this->render_button( 'lock', sprintf( __( 'This is the live site: lock to %s', 'axle-staging-guard' ), $this->environment->domain() ) );
 	}
 
 	/**
@@ -1027,7 +1057,7 @@ final class SettingsPage implements Service {
 			array(
 				'title' => __( 'Tell Staging Guard which copy is the live site', 'axle-staging-guard' ),
 				'text'  => __( 'Lock production once, on the live site. Without it, a copy of the site cannot tell it is a copy.', 'axle-staging-guard' ),
-				'done'  => 'default' !== $this->environment->source(),
+				'done'  => $this->environment->is_locked() || $this->environment->production_hosts() || $this->environment->is_guarded(),
 				'url'   => '#axle-sg-lock',
 				'label' => __( 'Set the lock', 'axle-staging-guard' ),
 			),

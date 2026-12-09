@@ -107,6 +107,7 @@ final class GateTab implements Service {
 			'axle_staging_guard_link_days'        => __( 'Choose how long the link should work.', 'axle-staging-guard' ),
 			'axle_staging_guard_link_limit'       => __( 'There are too many share links. Revoke the ones you no longer need, then try again.', 'axle-staging-guard' ),
 			'not_found'                           => __( 'That link no longer exists. Reload the page to see the current list.', 'axle-staging-guard' ),
+			'axle_staging_guard_gate_path_all'    => __( 'A path such as /* opens every page, which is the gate turned off, so it was left out. The other settings were saved. To show the site to someone, make them a share link.', 'axle-staging-guard' ),
 		);
 
 		return $errors[ $code ] ?? __( 'Something went wrong. Try again.', 'axle-staging-guard' );
@@ -251,7 +252,7 @@ final class GateTab implements Service {
 							<textarea id="axle-sg-gate-paths" name="gate_paths" rows="3" class="large-text code" placeholder="/health&#10;/webhooks/*&#10;/wp-json/my-plugin/v1/*"><?php echo esc_textarea( implode( "\n", (array) $saved['gate_paths'] ) ); ?></textarea>
 							<p class="description">
 								<?php
-								echo esc_html__( 'One path per line, for health checks and webhooks. A * matches anything, so /webhooks/* covers everything below it. Without these, a request to a path is stopped like any other visit.', 'axle-staging-guard' );
+								echo esc_html__( 'One path per line, for health checks and webhooks. A * matches anything, so /webhooks/* covers everything below it. A slash alone opens the home page only. A path never opens a search, a feed or another post asked for in its query string. Without these, a request to a path is stopped like any other visit.', 'axle-staging-guard' );
 								echo ' ' . esc_html(
 									sprintf(
 										/* translators: %s: list of paths. */
@@ -405,15 +406,19 @@ final class GateTab implements Service {
 
 		switch ( $task ) {
 			case 'save_gate':
-				$args += $this->save_gate(
+				$refused = array();
+				$args   += $this->save_gate(
 					array(
-						// Sanitized the way Gate::normalize_password() does it, then hashed.
-						'password' => isset( $_POST['gate_password'] ) ? sanitize_text_field( wp_unslash( $_POST['gate_password'] ) ) : '',
+						// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- A password is kept as typed, as core does, and only stored hashed.
+						'password' => isset( $_POST['gate_password'] ) && is_string( $_POST['gate_password'] ) ? wp_unslash( $_POST['gate_password'] ) : '',
 						'enable'   => ! empty( $_POST['gate_enabled'] ),
 						'ips'      => isset( $_POST['gate_ips'] ) ? Access::parse_ips( sanitize_textarea_field( wp_unslash( $_POST['gate_ips'] ) ) ) : array(),
-						'paths'    => isset( $_POST['gate_paths'] ) ? Access::parse_paths( sanitize_textarea_field( wp_unslash( $_POST['gate_paths'] ) ) ) : array(),
+						'paths'    => isset( $_POST['gate_paths'] ) ? Access::parse_paths( sanitize_textarea_field( wp_unslash( $_POST['gate_paths'] ) ), $refused ) : array(),
 					)
 				);
+				if ( $refused && ! isset( $args['axle_sg_error'] ) ) {
+					$args['axle_sg_error'] = 'axle_staging_guard_gate_path_all';
+				}
 				break;
 
 			case 'link_create':

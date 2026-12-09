@@ -46,6 +46,11 @@ final class Gate implements Service {
 	public const DEFAULT_PATHS = array( '/robots.txt', '/favicon.ico', '/wp-login.php', '/wp-cron.php' );
 
 	/**
+	 * WordPress's own public query vars, for when the request has not been parsed yet.
+	 */
+	private const CORE_QUERY_VARS = array( 'm', 'p', 'posts', 'w', 'cat', 'withcomments', 'withoutcomments', 's', 'search', 'exact', 'sentence', 'calendar', 'page', 'paged', 'more', 'tb', 'pb', 'author', 'order', 'orderby', 'year', 'monthnum', 'day', 'hour', 'minute', 'second', 'name', 'category_name', 'tag', 'feed', 'author_name', 'pagename', 'page_id', 'error', 'attachment', 'attachment_id', 'subpost', 'subpost_id', 'preview', 'robots', 'favicon', 'taxonomy', 'term', 'cpage', 'post_type', 'embed' );
+
+	/**
 	 * Saved settings.
 	 *
 	 * @var Settings
@@ -151,27 +156,35 @@ final class Gate implements Service {
 	}
 
 	/**
-	 * A password as the gate compares it: sanitized like any text field.
+	 * Whether a password is the gate's password.
 	 *
-	 * The same for the password an administrator sets (screen and WP-CLI) and
-	 * the one a visitor types, so the two always match.
+	 * The password is compared as typed, as core compares login passwords.
+	 * One saved before 2.3 was sanitized like a text field first (tags and
+	 * %xx removed, spaces collapsed), so it is still compared that way until
+	 * it is changed.
 	 *
-	 * @param string $password Password as typed.
-	 * @return string
+	 * @param string $password Password as typed, unslashed.
+	 * @return bool
 	 */
-	public static function normalize_password( string $password ): string {
-		return sanitize_text_field( $password );
+	public function check_password( string $password ): bool {
+		$hash = (string) $this->settings->get( 'gate_hash' );
+		if ( '' === $hash ) {
+			return false;
+		}
+
+		$candidate = $this->settings->get( 'gate_raw' ) ? $password : sanitize_text_field( $password );
+
+		return '' !== $candidate && wp_check_password( $candidate, $hash );
 	}
 
 	/**
 	 * Sets the shared password.
 	 *
-	 * @param string $password The new password. Stored hashed.
+	 * @param string $password The new password, as typed and unslashed. Stored hashed.
 	 * @return true|\WP_Error
 	 */
 	public function set_password( string $password ) {
-		$password = self::normalize_password( $password );
-		if ( strlen( $password ) < $this->min_password_length() ) {
+		if ( mb_strlen( $password ) < $this->min_password_length() || '' === trim( $password ) ) {
 			return new \WP_Error(
 				'axle_staging_guard_gate_password',
 				sprintf(
@@ -186,6 +199,7 @@ final class Gate implements Service {
 		$this->settings->update(
 			array(
 				'gate_hash'   => wp_hash_password( $password ),
+				'gate_raw'    => true,
 				'gate_secret' => $this->links->secret(),
 			),
 			false
@@ -268,34 +282,86 @@ final class Gate implements Service {
 	}
 
 	/**
+	 * Proxies whose forwarded header is believed: a CDN or load balancer in front of this copy.
+	 *
+	 * @return string[] Addresses and CIDR ranges.
+	 */
+	public function trusted_proxies(): array {
+		$proxies = defined( 'AXLE_STAGING_GUARD_TRUSTED_PROXIES' ) ? preg_split( '/[\s,]+/', (string) AXLE_STAGING_GUARD_TRUSTED_PROXIES ) : array();
+
+		/**
+		 * Filters the proxies whose X-Forwarded-For header is believed, such as a
+		 * CDN or a load balancer in front of the site. Without them every visitor
+		 * behind the proxy has the proxy's address, so one person's wrong
+		 * passwords lock everyone out.
+		 *
+		 * @param string[] $proxies IP addresses or CIDR ranges, such as 10.0.0.0/8. Default from AXLE_STAGING_GUARD_TRUSTED_PROXIES, or none.
+		 */
+		return array_values( array_filter( array_map( 'trim', array_map( 'strval', (array) apply_filters( 'axle_staging_guard_trusted_proxies', array_filter( (array) $proxies ) ) ) ) ) );
+	}
+
+	/**
 	 * The visitor's IP address.
 	 *
-	 * Only REMOTE_ADDR is trusted. Behind a proxy or CDN, return the real
-	 * address from the filter.
+	 * It is the address that connected, unless that is a trusted proxy: then
+	 * it is the first address from the right of X-Forwarded-For that is not a
+	 * trusted proxy. A visitor who sends the header straight to the site
+	 * cannot choose an address this way.
 	 *
 	 * @return string Empty when it is unknown.
 	 */
 	public function client_ip(): string {
 		// phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders, WordPressVIPMinimum.Variables.RestrictedVariables.cache_constraints___SERVER__REMOTE_ADDR__ -- The gate is for staging copies, never cached. The address is validated with filter_var() before use and only decides who is locked out.
-		$ip = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$remote = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+		$remote = false === filter_var( $remote, FILTER_VALIDATE_IP ) ? '' : $remote;
+		$ip     = $remote;
+		$trust  = '' !== $ip ? $this->trusted_proxies() : array();
+
+		if ( $trust && Access::ip_matches( $ip, $trust ) ) {
+			/**
+			 * Filters the header a trusted proxy puts the visitor's address in.
+			 *
+			 * @param string $header Default X-Forwarded-For. A comma-separated list is read from the right.
+			 */
+			$header = 'HTTP_' . strtoupper( str_replace( '-', '_', (string) apply_filters( 'axle_staging_guard_gate_forwarded_header', 'X-Forwarded-For' ) ) );
+			// phpcs:ignore WordPressVIPMinimum.Variables.ServerVariables.UserControlledHeaders -- Read only when the connection comes from a trusted proxy, and each address is validated.
+			$forwarded = isset( $_SERVER[ $header ] ) ? sanitize_text_field( wp_unslash( $_SERVER[ $header ] ) ) : '';
+
+			foreach ( array_reverse( array_map( 'trim', explode( ',', $forwarded ) ) ) as $hop ) {
+				if ( false === filter_var( $hop, FILTER_VALIDATE_IP ) ) {
+					break;
+				}
+				$ip = $hop;
+				if ( ! Access::ip_matches( $hop, $trust ) ) {
+					break;
+				}
+			}
+		}
 
 		/**
-		 * Filters the visitor's IP address, for sites behind a proxy or CDN.
+		 * Filters the visitor's IP address, used for the allowed addresses and the lockout.
 		 *
-		 * @param string $ip Default REMOTE_ADDR.
+		 * @param string $ip     The address worked out from the connection and the trusted proxies.
+		 * @param string $remote The address that connected (REMOTE_ADDR).
 		 */
-		$ip = (string) apply_filters( 'axle_staging_guard_gate_client_ip', $ip );
+		$filtered = (string) apply_filters( 'axle_staging_guard_gate_client_ip', $ip, $remote );
 
-		return false === filter_var( $ip, FILTER_VALIDATE_IP ) ? '' : $ip;
+		return false === filter_var( $filtered, FILTER_VALIDATE_IP ) ? '' : $filtered;
 	}
 
 	/**
 	 * Why a request may pass, or an empty string when it may not.
 	 *
-	 * @param string $path Request path from Access::request_path().
+	 * An open path lets a front-end request through only when its query does not
+	 * ask WordPress for other content: /pricing?page_id=7 or /?s=x would show a
+	 * different page, a search or a feed under an open path. The built-in paths
+	 * (the login screen, WP-Cron, robots.txt) stay open whatever the query.
+	 *
+	 * @param string   $path  Request path from Access::request_path().
+	 * @param string[] $query Names of the request's GET and POST fields, for a front-end request. Empty elsewhere.
 	 * @return string user, ip, path, loopback, session, link, filter or an empty string.
 	 */
-	public function allowed_by( string $path ): string {
+	public function allowed_by( string $path, array $query = array() ): string {
 		$reason = '';
 		$ip     = $this->client_ip();
 
@@ -303,7 +369,7 @@ final class Gate implements Service {
 			$reason = 'user';
 		} elseif ( '' !== $ip && Access::ip_matches( $ip, $this->open_ips() ) ) {
 			$reason = 'ip';
-		} elseif ( Access::path_matches( $path, $this->open_paths() ) ) {
+		} elseif ( Access::path_matches( $path, self::DEFAULT_PATHS ) || ( Access::path_matches( $path, $this->open_paths() ) && ! array_intersect( array_map( 'strval', $query ), $this->content_query_vars() ) ) ) {
 			$reason = 'path';
 		} elseif ( $this->is_loopback() ) {
 			// Only passes the gate. It never signs anyone in and never skips another guard.
@@ -326,6 +392,22 @@ final class Gate implements Service {
 		}
 
 		return '';
+	}
+
+	/**
+	 * Query fields that make WordPress show other content than the path says.
+	 *
+	 * @return string[]
+	 */
+	public function content_query_vars(): array {
+		$vars = isset( $GLOBALS['wp'] ) && $GLOBALS['wp'] instanceof \WP ? (array) $GLOBALS['wp']->public_query_vars : self::CORE_QUERY_VARS;
+
+		/**
+		 * Filters the query fields that stop an open path from opening the page.
+		 *
+		 * @param string[] $vars WordPress's public query vars, including the ones plugins add, without paged, page and cpage.
+		 */
+		return array_values( array_map( 'strval', (array) apply_filters( 'axle_staging_guard_gate_content_query_vars', array_values( array_diff( $vars, array( 'paged', 'page', 'cpage' ) ) ) ) ) );
 	}
 
 	/**
@@ -503,7 +585,23 @@ final class Gate implements Service {
 	 * @return string
 	 */
 	private function fail_key( string $ip ): string {
-		return self::FAILS . substr( hash_hmac( 'sha256', $ip, (string) $this->settings->get( 'gate_secret' ) . wp_salt() ), 0, 32 );
+		return self::FAILS . substr( hash_hmac( 'sha256', Access::lockout_block( $ip, $this->ipv6_block() ), (string) $this->settings->get( 'gate_secret' ) . wp_salt() ), 0, 32 );
+	}
+
+	/**
+	 * How many leading bits of an IPv6 address count as one visitor for the lockout.
+	 *
+	 * @return int
+	 */
+	public function ipv6_block(): int {
+		/**
+		 * Filters how many leading bits of an IPv6 address count as one visitor
+		 * for the lockout. A home or office connection gets a whole /64, so one
+		 * person could otherwise try from a new address every time.
+		 *
+		 * @param int $bits Default 64. Between 32 and 128.
+		 */
+		return max( 32, min( 128, (int) apply_filters( 'axle_staging_guard_gate_ipv6_block', 64 ) ) );
 	}
 
 	/**
@@ -515,7 +613,11 @@ final class Gate implements Service {
 		}
 
 		$path = Access::request_path( Request::uri(), (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
-		$by   = $this->allowed_by( $path );
+		// The field names of a page request: WordPress reads public query vars from both, and the gate compares nothing else.
+		// A comment post (pre_comment_on_post) shows no page, so its fields do not count.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing -- Names only, compared and never stored.
+		$query = doing_action( 'template_redirect' ) ? array_merge( array_keys( (array) $_GET ), array_keys( (array) $_POST ) ) : array();
+		$by    = $this->allowed_by( $path, $query );
 
 		if ( '' !== $by ) {
 			return;
@@ -620,10 +722,10 @@ final class Gate implements Service {
 			return 'locked';
 		}
 
-		// Sanitized the way normalize_password() does it, so it matches the saved hash.
-		$password = isset( $_POST[ self::FIELD ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::FIELD ] ) ) : '';
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- A password is compared as typed, as core does at login. It is only hashed and compared, never stored or shown.
+		$password = isset( $_POST[ self::FIELD ] ) && is_string( $_POST[ self::FIELD ] ) ? wp_unslash( $_POST[ self::FIELD ] ) : '';
 
-		if ( '' !== $password && wp_check_password( $password, (string) $this->settings->get( 'gate_hash' ) ) ) {
+		if ( $this->check_password( $password ) ) {
 			if ( '' !== $ip ) {
 				delete_transient( $this->fail_key( $ip ) );
 			}
