@@ -159,20 +159,23 @@ final class SiteHealth implements Service {
 		$found = $this->push->findings( false );
 
 		if ( $found ) {
-			$lines = array();
+			$lines = '';
 			foreach ( $found as $item ) {
-				$lines[] = $item['label'] . ': ' . $item['now'];
+				$lines .= '<li><strong>' . esc_html( $item['label'] ) . ':</strong> ' . esc_html( $item['now'] ) . '</li>';
 			}
 			// Test mode, no email and no search engines hurt the live site now. The gate and the held list only shape the next copy.
-			$hurts = array_intersect( wp_list_pluck( $found, 'kind' ), array( 'test', 'mail', 'search' ) );
-
-			return $this->result(
+			$hurts  = array_intersect( wp_list_pluck( $found, 'kind' ), array( 'test', 'mail', 'search' ) );
+			$result = $this->result(
 				$hurts ? 'critical' : 'recommended',
 				__( 'Settings from a staging copy are on the live site', 'axle-staging-guard' ),
-				__( 'This database came from a copy of the site, for example when staging was pushed to live, and brought these with it:', 'axle-staging-guard' ) . ' ' . implode( ' ', $lines ) . ' ' . __( 'Tools > Staging Guard puts the live values back in one click.', 'axle-staging-guard' ),
+				'',
 				$action,
 				'axle_staging_guard_live_values'
 			);
+
+			$result['description'] = '<p>' . esc_html__( 'This database came from a copy of the site, for example when staging was pushed to live, and brought these with it:', 'axle-staging-guard' ) . '</p><ul class="ul-disc">' . $lines . '</ul><p>' . esc_html__( 'Tools > Staging Guard puts the live values back in one click.', 'axle-staging-guard' ) . '</p>';
+
+			return $result;
 		}
 
 		return $this->result( 'good', __( 'No settings from a staging copy on the live site', 'axle-staging-guard' ), __( 'None of the settings a copy switches or tends to change came to the live site with a copy\'s database.', 'axle-staging-guard' ), '', 'axle_staging_guard_live_values' );
