@@ -9,6 +9,7 @@ namespace AryanX\Axle\StagingGuard\Gate;
 
 use AryanX\Axle\StagingGuard\Admin\AxleUi;
 use AryanX\Axle\StagingGuard\Environment;
+use AryanX\Axle\StagingGuard\Request;
 use AryanX\Axle\StagingGuard\Service;
 use AryanX\Axle\StagingGuard\Settings;
 
@@ -27,9 +28,10 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Gate implements Service {
 
-	public const LINK_PARAM = 'axle-gate-link';
-	public const NONCE      = 'axle_staging_guard_gate';
-	public const FIELD      = 'axle_gate_password';
+	public const LINK_PARAM  = 'axle-gate-link';
+	public const NONCE       = 'axle_staging_guard_gate_visitor';
+	public const NONCE_FIELD = 'axle_gate_nonce';
+	public const FIELD       = 'axle_gate_password';
 
 	private const FAILS = 'axle_sg_gate_fail_';
 
@@ -149,12 +151,26 @@ final class Gate implements Service {
 	}
 
 	/**
+	 * A password as the gate compares it: sanitized like any text field.
+	 *
+	 * The same for the password an administrator sets (screen and WP-CLI) and
+	 * the one a visitor types, so the two always match.
+	 *
+	 * @param string $password Password as typed.
+	 * @return string
+	 */
+	public static function normalize_password( string $password ): string {
+		return sanitize_text_field( $password );
+	}
+
+	/**
 	 * Sets the shared password.
 	 *
 	 * @param string $password The new password. Stored hashed.
 	 * @return true|\WP_Error
 	 */
 	public function set_password( string $password ) {
+		$password = self::normalize_password( $password );
 		if ( strlen( $password ) < $this->min_password_length() ) {
 			return new \WP_Error(
 				'axle_staging_guard_gate_password',
@@ -498,9 +514,7 @@ final class Gate implements Service {
 			return;
 		}
 
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only used to build a path that is cleaned and compared.
-		$uri  = isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '/';
-		$path = Access::request_path( (string) $uri, (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		$path = Access::request_path( Request::uri(), (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
 		$by   = $this->allowed_by( $path );
 
 		if ( '' !== $by ) {
@@ -509,12 +523,15 @@ final class Gate implements Service {
 
 		$error = '';
 		$ip    = $this->client_ip();
+		$token = Request::text( self::LINK_PARAM );
 
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing -- The visitor has no account; the link is signed and the password form has its own nonce, checked below.
-		if ( isset( $_POST[ self::FIELD ] ) && 'POST' === ( isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '' ) ) {
+		// The password form carries a nonce, checked in attempt(). A share link is a signed token: see Request.
+		if ( 'POST' === ( isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : '' ) ) {
 			$error = $this->attempt( $ip );
-		} elseif ( isset( $_GET[ self::LINK_PARAM ] ) ) {
-			$link = $this->links->from_token( sanitize_text_field( wp_unslash( $_GET[ self::LINK_PARAM ] ) ) );
+		}
+
+		if ( '' === $error && '' !== $token ) {
+			$link = $this->links->from_token( $token );
 			if ( null !== $link ) {
 				$this->links->touch( $link['id'], true );
 				$this->set_cookie( $this->links->token( $link ), (int) $link['expires'] );
@@ -531,7 +548,6 @@ final class Gate implements Service {
 
 			$error = 'link';
 		}
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
 
 		$locked = '' !== $ip ? $this->locked_for( $ip ) : 0;
 		if ( $locked > 0 ) {
@@ -565,9 +581,7 @@ final class Gate implements Service {
 			return;
 		}
 
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only used to build a path that is cleaned and compared.
-		$uri  = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/';
-		$path = Access::request_path( $uri, (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		$path = Access::request_path( Request::uri(), (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
 
 		if ( '' !== $this->allowed_by( $path ) ) {
 			return;
@@ -586,24 +600,28 @@ final class Gate implements Service {
 	}
 
 	/**
-	 * Checks a submitted password.
+	 * Checks a submitted password: the nonce first, then the lockout, then the password.
+	 *
+	 * A POST without the gate form's nonce field is not a password attempt.
 	 *
 	 * @param string $ip The visitor's IP address.
-	 * @return string An error code, or an empty string after a redirect.
+	 * @return string An error code, or an empty string when nothing was tried (a successful try redirects).
 	 */
 	private function attempt( string $ip ): string {
+		if ( ! isset( $_POST[ self::NONCE_FIELD ] ) ) {
+			return '';
+		}
+
+		if ( ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST[ self::NONCE_FIELD ] ) ), self::NONCE ) ) {
+			return 'expired';
+		}
+
 		if ( '' !== $ip && $this->locked_for( $ip ) > 0 ) {
 			return 'locked';
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Checked on the next line; a password must reach wp_check_password() exactly as typed.
-		$nonce = isset( $_POST['_wpnonce'] ) ? sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ) : '';
-		if ( ! wp_verify_nonce( $nonce, self::NONCE ) ) {
-			return 'expired';
-		}
-
-		// phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- A password must reach wp_check_password() exactly as typed.
-		$password = isset( $_POST[ self::FIELD ] ) ? (string) wp_unslash( $_POST[ self::FIELD ] ) : '';
+		// Sanitized the way normalize_password() does it, so it matches the saved hash.
+		$password = isset( $_POST[ self::FIELD ] ) ? sanitize_text_field( wp_unslash( $_POST[ self::FIELD ] ) ) : '';
 
 		if ( '' !== $password && wp_check_password( $password, (string) $this->settings->get( 'gate_hash' ) ) ) {
 			if ( '' !== $ip ) {
@@ -641,11 +659,10 @@ final class Gate implements Service {
 			return $result;
 		}
 
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.NonceVerification.Recommended -- Only used to build a path that is cleaned and compared.
-		$route = isset( $_GET['rest_route'] ) ? '/' . rest_get_url_prefix() . '/' . ltrim( (string) wp_unslash( $_GET['rest_route'] ), '/' ) : '';
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only used to build a path that is cleaned and compared.
-		$uri  = '' !== $route ? $route : ( isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/' );
-		$path = Access::request_path( $uri, '' !== $route ? '' : (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
+		$route = Request::text( 'rest_route' );
+		$route = '' !== $route ? '/' . rest_get_url_prefix() . '/' . ltrim( $route, '/' ) : '';
+		$uri   = '' !== $route ? $route : Request::uri();
+		$path  = Access::request_path( $uri, '' !== $route ? '' : (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
 
 		if ( '' !== $this->allowed_by( $path ) ) {
 			return $result;
@@ -744,8 +761,7 @@ final class Gate implements Service {
 	 * Sends the visitor to the page they asked for, without the link token, and stops.
 	 */
 	private function redirect_clean(): void {
-		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only used to build a path that is cleaned and compared.
-		$uri   = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '/';
+		$uri   = Request::uri();
 		$path  = Access::request_path( $uri, (string) wp_parse_url( home_url(), PHP_URL_PATH ) );
 		$query = (string) wp_parse_url( $uri, PHP_URL_QUERY );
 

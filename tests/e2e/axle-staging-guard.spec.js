@@ -26,7 +26,7 @@ test.describe( 'Axle Staging Guard', () => {
 	test( 'leaves an unmarked site alone and recommends the production lock', async ( { page, request } ) => {
 		await page.goto( PAGE );
 		await expect( page.locator( '.axle-status .axle-badge' ) ).toHaveText( 'Production' );
-		await expect( page.locator( '.asg-state' ).first() ).toContainText( 'Guards off' );
+		await expect( page.locator( '.axle-sg-state' ).first() ).toContainText( 'Guards off' );
 		await expect( page.locator( '#wp-admin-bar-axle-staging-guard' ) ).toHaveCount( 0 );
 
 		const home = await request.get( '/' );
@@ -41,7 +41,7 @@ test.describe( 'Axle Staging Guard', () => {
 
 		await page.goto( PAGE );
 		await expect( page.locator( '.axle-status .axle-badge' ) ).toHaveText( 'Staging' );
-		await expect( page.locator( '.asg-state' ).first() ).toContainText( 'production lock was set on a different domain' );
+		await expect( page.locator( '.axle-sg-state' ).first() ).toContainText( 'production lock was set on a different domain' );
 		await expect( page.locator( '#wp-admin-bar-axle-staging-guard' ) ).toHaveText( 'Staging' );
 		await expect( page.locator( '#wpadminbar' ) ).toHaveCSS( 'background-color', 'rgb(179, 71, 0)' );
 		await expect( page ).toHaveTitle( /^\[Staging\] / );
@@ -52,17 +52,23 @@ test.describe( 'Axle Staging Guard', () => {
 		expect( await ( await request.get( '/robots.txt' ) ).text() ).toContain( 'Disallow: /' );
 		expect( ( await request.get( '/wp-sitemap.xml' ) ).status() ).toBe( 404 );
 
-		// Only the lock makes this copy staging, so Site Health and every admin screen say so.
+		// Only the lock makes this copy staging, so Site Health, the admin bar and the plugin's own screen say so.
 		await page.goto( '/wp-admin/site-health.php' );
 		await expect( page.getByText( 'This site is treated as staging because of the production lock' ) ).toBeVisible();
 
+		// The notice stays on the plugin's own screen, never across wp-admin.
 		await page.goto( '/wp-admin/edit.php' );
-		const notice = page.locator( '.asg-lock-notice' );
+		await expect( page.locator( '#wp-admin-bar-axle-staging-guard' ) ).toHaveText( 'Staging' );
+		await expect( page.locator( '.axle-sg-lock-notice' ) ).toHaveCount( 0 );
+
+		await page.goto( PAGE );
+		const notice = page.locator( '.axle-sg-lock-notice' );
 		await expect( notice ).toContainText( 'Axle Staging Guard treats this site as staging.' );
+		await expect( notice ).toHaveClass( /is-dismissible/ );
 		await notice.getByRole( 'link', { name: 'This is staging, hide this' } ).click();
-		await expect( page.locator( '.asg-lock-notice' ) ).toHaveCount( 0 );
-		await page.goto( '/wp-admin/' );
-		await expect( page.locator( '.asg-lock-notice' ) ).toHaveCount( 0 );
+		await expect( page.locator( '.axle-sg-lock-notice' ) ).toHaveCount( 0 );
+		await page.goto( PAGE );
+		await expect( page.locator( '.axle-sg-lock-notice' ) ).toHaveCount( 0 );
 	} );
 
 	test( 'production hosts in wp-config decide before the lock', () => {
@@ -83,37 +89,37 @@ test.describe( 'Axle Staging Guard', () => {
 	test( 'clearing the stopped email list asks first', async ( { page } ) => {
 		copiedToStaging();
 		await page.goto( LOGS );
-		await page.locator( '#asg-test-to' ).fill( 'customer@example.com' );
+		await page.locator( '#axle-sg-test-to' ).fill( 'customer@example.com' );
 		await page.getByRole( 'button', { name: 'Send', exact: true } ).click();
-		await expect( page.locator( '.asg-log__row' ) ).toHaveCount( 1 );
+		await expect( page.locator( '.axle-sg-log__row' ) ).toHaveCount( 1 );
 
 		// Clear list is in a danger card and asks in place first, saying it cannot be undone.
 		const danger = page.locator( '.axle-card--danger' ).first();
 		const step = danger.locator( '.axle-confirm' );
 		await expect( step ).toBeHidden();
-		await danger.locator( '.asg-confirm-open' ).click();
+		await danger.locator( '.axle-sg-confirm-open' ).click();
 		await expect( step ).toBeVisible();
 		await expect( step ).toContainText( 'cannot be undone' );
 		await expect( step.getByRole( 'button', { name: 'Clear list' } ) ).toBeFocused();
 		await page.keyboard.press( 'Escape' );
 		await expect( step ).toBeHidden();
-		await expect( danger.locator( '.asg-confirm-open' ) ).toBeFocused();
+		await expect( danger.locator( '.axle-sg-confirm-open' ) ).toBeFocused();
 		expect( wp( 'axle-staging-guard', 'log', '--format=count' ) ).toBe( '1' );
-		await danger.locator( '.asg-confirm-open' ).click();
+		await danger.locator( '.axle-sg-confirm-open' ).click();
 		await step.getByRole( 'button', { name: 'Clear list' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Email list cleared.' );
-		await expect( page.locator( '.asg-log:not( .asg-http-log ) .axle-empty' ) ).toContainText( 'No email has been stopped yet' );
+		await expect( page.locator( '.axle-sg-log:not( .axle-sg-http-log ) .axle-empty' ) ).toContainText( 'No email has been stopped yet' );
 	} );
 
 	test( 'blocks a test email and lists it', async ( { page } ) => {
 		copiedToStaging();
 		await page.goto( LOGS );
 
-		await page.locator( '#asg-test-to' ).fill( 'customer@example.com' );
+		await page.locator( '#axle-sg-test-to' ).fill( 'customer@example.com' );
 		await page.getByRole( 'button', { name: 'Send', exact: true } ).click();
 
-		await expect( page.locator( '.asg-test-result' ) ).toContainText( 'Test email blocked' );
-		const row = page.locator( '.asg-log__row' ).first();
+		await expect( page.locator( '.axle-sg-test-result' ) ).toContainText( 'Test email blocked' );
+		const row = page.locator( '.axle-sg-log__row' ).first();
 		await expect( row ).toContainText( 'customer@example.com' );
 		await expect( row ).toContainText( 'Axle Staging Guard test from' );
 		await expect( row.locator( '.axle-badge' ) ).toHaveText( 'Blocked' );
@@ -138,12 +144,12 @@ test.describe( 'Axle Staging Guard', () => {
 		await page.goto( PAGE );
 
 		await page.getByLabel( 'Send everything to one test address' ).check();
-		await page.locator( '#asg-redirect-to' ).fill( 'qa@agency.test' );
-		await page.locator( '#asg-allowlist' ).fill( '@agency.test' );
+		await page.locator( '#axle-sg-redirect-to' ).fill( 'qa@agency.test' );
+		await page.locator( '#axle-sg-allowlist' ).fill( '@agency.test' );
 		await page.getByLabel( 'Keep message bodies in the log' ).check();
 		await page.getByRole( 'button', { name: 'Save settings' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved' );
-		await expect( page.locator( '.asg-state' ).nth( 1 ) ).toContainText( 'Redirected to qa@agency.test' );
+		await expect( page.locator( '.axle-sg-state' ).nth( 1 ) ).toContainText( 'Redirected to qa@agency.test' );
 
 		// Capture what PHPMailer would really send.
 		const sent = JSON.parse(
@@ -163,11 +169,11 @@ test.describe( 'Axle Staging Guard', () => {
 		expect( sent.subject ).toBe( '[STAGING → customer@example.com, boss@example.com] Your order' );
 
 		await page.goto( LOGS );
-		const row = page.locator( '.asg-log__row' ).first();
+		const row = page.locator( '.axle-sg-log__row' ).first();
 		await expect( row.locator( '.axle-badge' ) ).toHaveText( 'Redirected' );
 		await expect( row ).toContainText( 'Still delivered to dev@agency.test' );
 		await row.locator( 'summary' ).click();
-		await expect( row.locator( '.asg-log__body' ) ).toHaveText( 'Order body text' );
+		await expect( row.locator( '.axle-sg-log__body' ) ).toHaveText( 'Order body text' );
 	} );
 
 	test( 'the production lock buttons switch this copy between live and staging', async ( { page } ) => {
@@ -179,35 +185,25 @@ test.describe( 'Axle Staging Guard', () => {
 
 		await page.getByRole( 'button', { name: /This is the live site: lock to localhost:\d+/ } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Production is locked to this domain' );
-		await expect( page.locator( '.asg-state' ).first() ).toContainText( /matches this domain \(localhost:\d+\)/ );
+		await expect( page.locator( '.axle-sg-state' ).first() ).toContainText( /matches this domain \(localhost:\d+\)/ );
 	} );
 
-	test( 'abilities: an agent can ask which copy this is, test email and read the log', async ( { rest } ) => {
+	test( 'abilities: an agent can ask which copy this is, and can change nothing', async ( { rest } ) => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 		const run = ( name, method, input ) => rest( method, `/wp-abilities/v1/abilities/axle-staging-guard/${ name }/run`, input ? { input } : undefined );
 
 		const listed = await rest( 'GET', '/wp-abilities/v1/abilities?category=axle-staging-guard' );
 		expect( listed.body.map( ( ability ) => ability.name ).sort() ).toEqual( [
-			'axle-staging-guard/apply-test-mode',
-			'axle-staging-guard/clear-log',
-			'axle-staging-guard/create-gate-link',
 			'axle-staging-guard/get-environment',
 			'axle-staging-guard/get-gate',
-			'axle-staging-guard/get-http-log',
-			'axle-staging-guard/get-mail-log',
-			'axle-staging-guard/hold-task',
-			'axle-staging-guard/list-gate-links',
 			'axle-staging-guard/list-held-tasks',
 			'axle-staging-guard/list-test-mode',
-			'axle-staging-guard/revoke-gate-link',
-			'axle-staging-guard/send-test-email',
-			'axle-staging-guard/set-gate',
-			'axle-staging-guard/set-test-mode-recipe',
 			'axle-staging-guard/test-url',
-			'axle-staging-guard/undo-test-mode',
 		] );
 		// MCP clients only list abilities marked public.
 		expect( JSON.parse( wpEval( `echo wp_json_encode( array_values( array_filter( array_map( function ( $ability ) { $meta = $ability->get_meta(); return ( ! empty( $meta['public'] ) && ! empty( $meta['mcp']['public'] ) ) ? '' : $ability->get_name(); }, wp_get_abilities() ), function ( $name ) { return 0 === strpos( $name, 'axle-staging-guard/' ); } ) ) );` ) ) ).toEqual( [] );
+		// Every one only reads.
+		expect( JSON.parse( wpEval( `echo wp_json_encode( array_values( array_filter( array_map( function ( $ability ) { $meta = $ability->get_meta(); return empty( $meta['annotations']['readonly'] ) ? $ability->get_name() : ''; }, wp_get_abilities() ), function ( $name ) { return 0 === strpos( $name, 'axle-staging-guard/' ); } ) ) );` ) ) ).toEqual( [] );
 
 		expect( ( await run( 'get-environment', 'GET' ) ).body ).toMatchObject( { environment: 'production', is_live_site: true, source: 'default', email: 'allow' } );
 
@@ -216,16 +212,10 @@ test.describe( 'Axle Staging Guard', () => {
 		expect( staging ).toMatchObject( { environment: 'staging', is_live_site: false, source: 'lock', email: 'block', noindex: true } );
 		expect( staging.explanation ).toContain( 'different domain' );
 
-		const sent = await run( 'send-test-email', 'POST', { to: 'customer@example.com' } );
-		expect( sent.status ).toBe( 200 );
-		expect( sent.body ).toEqual( { result: 'blocked' } );
-
-		const invalid = await run( 'send-test-email', 'POST', { to: 'not an email' } );
-		expect( invalid.status ).toBe( 400 );
-
-		const log = await run( 'get-mail-log', 'GET' );
-		expect( log.body ).toHaveLength( 1 );
-		expect( log.body[ 0 ] ).toMatchObject( { to: 'customer@example.com', action: 'blocked' } );
+		// Sending email and reading who it was for are for wp-admin and WP-CLI only.
+		expect( ( await run( 'send-test-email', 'POST', { to: 'customer@example.com' } ) ).status ).toBeGreaterThanOrEqual( 400 );
+		expect( ( await run( 'get-mail-log', 'GET' ) ).status ).toBeGreaterThanOrEqual( 400 );
+		expect( wp( 'axle-staging-guard', 'log', '--format=count' ) ).toBe( '0' );
 	} );
 
 	test( 'WP-CLI reports status and tests email', () => {

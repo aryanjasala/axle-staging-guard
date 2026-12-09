@@ -13,6 +13,7 @@ use AryanX\Axle\StagingGuard\Gate\Gate;
 use AryanX\Axle\StagingGuard\Http\Guard as HttpGuard;
 use AryanX\Axle\StagingGuard\Http\Rules as HttpRules;
 use AryanX\Axle\StagingGuard\Mail\Guard;
+use AryanX\Axle\StagingGuard\Request;
 use AryanX\Axle\StagingGuard\Service;
 use AryanX\Axle\StagingGuard\Settings;
 use AryanX\Axle\StagingGuard\TestMode\Adapters;
@@ -176,8 +177,7 @@ final class SettingsPage implements Service {
 	 * @return string
 	 */
 	private function current_tab(): string {
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Chooses which tab to show; nothing is changed.
-		$tab = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'settings';
+		$tab = Request::key( 'tab' );
 
 		return in_array( $tab, array( 'settings', 'gate', 'tasks', 'logs' ), true ) ? $tab : 'settings';
 	}
@@ -280,7 +280,7 @@ final class SettingsPage implements Service {
 		);
 		$tone  = $tones[ $this->environment->type() ] ?? 'neutral';
 		?>
-		<div class="wrap axle-ui asg-page">
+		<div class="wrap axle-ui axle-sg-page">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Staging Guard', 'axle-staging-guard' ); ?></h1>
 			<span class="axle-status"><span class="axle-badge axle-badge--<?php echo esc_attr( $tone ); ?>"><?php echo esc_html( $this->environment->label() ); ?></span></span>
 			<hr class="wp-header-end">
@@ -294,13 +294,19 @@ final class SettingsPage implements Service {
 					'logs'     => __( 'Logs', 'axle-staging-guard' ),
 				);
 				foreach ( $tabs as $slug => $label ) {
-					printf(
-						'<a href="%1$s" class="nav-tab%2$s"%3$s>%4$s</a>',
-						esc_url( add_query_arg( 'tab', $slug, admin_url( 'tools.php?page=' . self::SLUG ) ) ),
-						$slug === $tab ? ' nav-tab-active' : '',
-						$slug === $tab ? ' aria-current="page"' : '',
-						esc_html( $label )
-					);
+					if ( $slug === $tab ) {
+						printf(
+							'<a href="%1$s" class="nav-tab nav-tab-active" aria-current="page">%2$s</a>',
+							esc_url( add_query_arg( 'tab', $slug, admin_url( 'tools.php?page=' . self::SLUG ) ) ),
+							esc_html( $label )
+						);
+					} else {
+						printf(
+							'<a href="%1$s" class="nav-tab">%2$s</a>',
+							esc_url( add_query_arg( 'tab', $slug, admin_url( 'tools.php?page=' . self::SLUG ) ) ),
+							esc_html( $label )
+						);
+					}
 				}
 				?>
 			</nav>
@@ -345,15 +351,15 @@ final class SettingsPage implements Service {
 
 			<?php $this->render_steps(); ?>
 
-			<div class="axle-grid asg-states">
-				<section class="axle-card asg-state">
+			<div class="axle-grid axle-sg-states">
+				<section class="axle-card axle-sg-state">
 					<h2 class="axle-card__title"><?php esc_html_e( 'This copy', 'axle-staging-guard' ); ?></h2>
-					<p><span class="axle-badge axle-badge--<?php echo $guarded ? 'good' : 'neutral'; ?>"><?php echo $guarded ? esc_html__( 'Guards on', 'axle-staging-guard' ) : esc_html__( 'Guards off', 'axle-staging-guard' ); ?></span></p>
+					<p><span class="axle-badge axle-badge--<?php echo esc_attr( $guarded ? 'good' : 'neutral' ); ?>"><?php echo $guarded ? esc_html__( 'Guards on', 'axle-staging-guard' ) : esc_html__( 'Guards off', 'axle-staging-guard' ); ?></span></p>
 					<p><?php echo esc_html( $this->environment->explain() ); ?></p>
 				</section>
-				<section class="axle-card asg-state">
+				<section class="axle-card axle-sg-state">
 					<h2 class="axle-card__title"><?php esc_html_e( 'Email', 'axle-staging-guard' ); ?></h2>
-					<p><span class="axle-badge axle-badge--<?php echo $mail_on ? 'good' : ( $guarded ? 'warning' : 'neutral' ); ?>"><?php echo esc_html( $guarded ? $this->mail->describe() : __( 'Sent normally (live site)', 'axle-staging-guard' ) ); ?></span></p>
+					<p><span class="axle-badge axle-badge--<?php echo esc_attr( $mail_on ? 'good' : ( $guarded ? 'warning' : 'neutral' ) ); ?>"><?php echo esc_html( $guarded ? $this->mail->describe() : __( 'Sent normally (live site)', 'axle-staging-guard' ) ); ?></span></p>
 					<p>
 						<?php
 						echo esc_html(
@@ -366,7 +372,7 @@ final class SettingsPage implements Service {
 						?>
 					</p>
 				</section>
-				<section class="axle-card asg-state">
+				<section class="axle-card axle-sg-state">
 					<h2 class="axle-card__title"><?php esc_html_e( 'Outgoing requests', 'axle-staging-guard' ); ?></h2>
 					<p><span class="axle-badge axle-badge--<?php echo esc_attr( $guarded ? $http_ui[ $http['mode'] ] : 'neutral' ); ?>"><?php echo esc_html( $guarded ? $this->http->describe() : __( 'Not changed (live site)', 'axle-staging-guard' ) ); ?></span></p>
 					<p>
@@ -381,10 +387,10 @@ final class SettingsPage implements Service {
 						?>
 					</p>
 				</section>
-				<section class="axle-card asg-state">
+				<section class="axle-card axle-sg-state">
 					<h2 class="axle-card__title"><?php esc_html_e( 'Search engines', 'axle-staging-guard' ); ?></h2>
 					<p>
-						<span class="axle-badge axle-badge--<?php echo $hide_on ? 'good' : ( $guarded ? 'warning' : 'neutral' ); ?>">
+						<span class="axle-badge axle-badge--<?php echo esc_attr( $hide_on ? 'good' : ( $guarded ? 'warning' : 'neutral' ) ); ?>">
 							<?php
 							if ( ! $guarded ) {
 								esc_html_e( 'Not changed (live site)', 'axle-staging-guard' );
@@ -404,8 +410,8 @@ final class SettingsPage implements Service {
 				<div class="notice notice-error inline"><p><?php esc_html_e( 'Another plugin has replaced the wp_mail() function, so Axle Staging Guard cannot stop or redirect email on this site. Turn off sending in that plugin on staging.', 'axle-staging-guard' ); ?></p></div>
 			<?php endif; ?>
 
-			<div class="asg-columns">
-				<div class="asg-main">
+			<div class="axle-sg-columns">
+				<div class="axle-sg-main">
 					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 						<?php wp_nonce_field( self::ACTION ); ?>
 						<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
@@ -416,12 +422,12 @@ final class SettingsPage implements Service {
 							<?php $this->render_mail_fields( $policy ); ?>
 						</section>
 
-						<section class="axle-card asg-http" id="asg-http">
+						<section class="axle-card axle-sg-http" id="axle-sg-http">
 							<h2 class="axle-card__title"><?php esc_html_e( 'Calls to other services', 'axle-staging-guard' ); ?></h2>
 							<?php $this->render_http_fields( $http ); ?>
 						</section>
 
-						<section class="axle-card asg-test-mode" id="asg-test-mode">
+						<section class="axle-card axle-sg-test-mode" id="axle-sg-test-mode">
 							<h2 class="axle-card__title"><?php esc_html_e( 'Test mode on every copy', 'axle-staging-guard' ); ?></h2>
 							<?php $this->render_test_mode_fields(); ?>
 						</section>
@@ -432,10 +438,10 @@ final class SettingsPage implements Service {
 					<?php $this->render_test_mode_results(); ?>
 				</div>
 
-				<div class="asg-side">
+				<div class="axle-sg-side">
 					<?php if ( 'constant' !== $this->environment->source() ) : ?>
 						<section class="axle-card">
-							<h2 class="axle-card__title" id="asg-lock"><?php esc_html_e( 'Production lock', 'axle-staging-guard' ); ?></h2>
+							<h2 class="axle-card__title" id="axle-sg-lock"><?php esc_html_e( 'Production lock', 'axle-staging-guard' ); ?></h2>
 							<p><?php esc_html_e( 'Set this once on the live site. Every copy of its database on another domain is then treated as staging, with no change to wp-config.php.', 'axle-staging-guard' ); ?></p>
 							<?php
 							if ( $this->environment->is_locked() ) {
@@ -468,16 +474,16 @@ final class SettingsPage implements Service {
 							<legend class="screen-reader-text"><?php esc_html_e( 'Outgoing email', 'axle-staging-guard' ); ?></legend>
 							<label><input type="radio" name="mail_mode" value="block" <?php checked( 'block', $settings['mail_mode'] ); ?>> <?php esc_html_e( 'Block (recommended)', 'axle-staging-guard' ); ?></label><br>
 							<label><input type="radio" name="mail_mode" value="redirect" <?php checked( 'redirect', $settings['mail_mode'] ); ?>> <?php esc_html_e( 'Send everything to one test address', 'axle-staging-guard' ); ?></label><br>
-							<label for="asg-redirect-to" class="screen-reader-text"><?php esc_html_e( 'Test address', 'axle-staging-guard' ); ?></label>
-							<input type="email" id="asg-redirect-to" class="regular-text asg-indent" name="redirect_to" value="<?php echo esc_attr( $settings['redirect_to'] ); ?>" placeholder="qa@example.com"><br>
+							<label for="axle-sg-redirect-to" class="screen-reader-text"><?php esc_html_e( 'Test address', 'axle-staging-guard' ); ?></label>
+							<input type="email" id="axle-sg-redirect-to" class="regular-text axle-sg-indent" name="redirect_to" value="<?php echo esc_attr( $settings['redirect_to'] ); ?>" placeholder="qa@example.com"><br>
 							<label><input type="radio" name="mail_mode" value="allow" <?php checked( 'allow', $settings['mail_mode'] ); ?>> <?php esc_html_e( 'Send normally', 'axle-staging-guard' ); ?></label>
 						</fieldset>
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="asg-allowlist"><?php esc_html_e( 'Always deliver to', 'axle-staging-guard' ); ?></label></th>
+					<th scope="row"><label for="axle-sg-allowlist"><?php esc_html_e( 'Always deliver to', 'axle-staging-guard' ); ?></label></th>
 					<td>
-						<textarea id="asg-allowlist" name="allowlist" rows="3" class="large-text code" placeholder="@youragency.com&#10;client@example.com" <?php disabled( $policy['locked'] ); ?>><?php echo esc_textarea( implode( "\n", (array) $settings['allowlist'] ) ); ?></textarea>
+						<textarea id="axle-sg-allowlist" name="allowlist" rows="3" class="large-text code" placeholder="@youragency.com&#10;client@example.com" <?php disabled( $policy['locked'] ); ?>><?php echo esc_textarea( implode( "\n", (array) $settings['allowlist'] ) ); ?></textarea>
 						<p class="description"><?php esc_html_e( 'One address or @domain per line. These recipients get email normally, so your team can test real flows. Everyone else is blocked or redirected.', 'axle-staging-guard' ); ?></p>
 					</td>
 				</tr>
@@ -531,7 +537,7 @@ final class SettingsPage implements Service {
 			'partly_blocked' => 'warning',
 		);
 		?>
-		<section class="axle-card asg-log">
+		<section class="axle-card axle-sg-log">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Stopped email', 'axle-staging-guard' ); ?></h2>
 			<?php if ( ! $log ) : ?>
 				<div class="axle-empty">
@@ -550,16 +556,16 @@ final class SettingsPage implements Service {
 					</thead>
 					<tbody>
 						<?php foreach ( $log as $entry ) : ?>
-							<tr class="asg-log__row">
+							<tr class="axle-sg-log__row">
 								<td>
-									<?php echo AxleUi::relative_time( (int) $entry['time'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside relative_time(). ?>
+									<?php echo wp_kses( AxleUi::relative_time( (int) $entry['time'] ), Html::allowed() ); ?>
 								</td>
 								<td><?php echo esc_html( $entry['to'] ); ?></td>
 								<td>
 									<?php if ( ! empty( $entry['body'] ) ) : ?>
 										<details>
 											<summary><?php echo esc_html( $entry['subject'] ); ?></summary>
-											<pre class="asg-log__body"><?php echo esc_html( $entry['body'] ); ?></pre>
+											<pre class="axle-sg-log__body"><?php echo esc_html( $entry['body'] ); ?></pre>
 										</details>
 									<?php else : ?>
 										<?php echo esc_html( $entry['subject'] ); ?>
@@ -591,7 +597,7 @@ final class SettingsPage implements Service {
 				<?php
 				Confirm::render(
 					array(
-						'id'      => 'asg-clear-mail',
+						'id'      => 'axle-sg-clear-mail',
 						'action'  => self::ACTION,
 						'fields'  => array( 'task' => 'clear_log' ),
 						'open'    => __( 'Clear list', 'axle-staging-guard' ),
@@ -632,13 +638,13 @@ final class SettingsPage implements Service {
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="asg-http-allow"><?php esc_html_e( 'Allowed hosts', 'axle-staging-guard' ); ?></label></th>
+					<th scope="row"><label for="axle-sg-http-allow"><?php esc_html_e( 'Allowed hosts', 'axle-staging-guard' ); ?></label></th>
 					<td>
-						<textarea id="asg-http-allow" name="http_allowlist" rows="3" class="large-text code" placeholder="sandbox.paypal.com&#10;*.youragency.com" <?php disabled( $fixed['allowlist'] ); ?>><?php echo esc_textarea( implode( "\n", (array) $saved['http_allowlist'] ) ); ?></textarea>
+						<textarea id="axle-sg-http-allow" name="http_allowlist" rows="3" class="large-text code" placeholder="sandbox.paypal.com&#10;*.youragency.com" <?php disabled( $fixed['allowlist'] ); ?>><?php echo esc_textarea( implode( "\n", (array) $saved['http_allowlist'] ) ); ?></textarea>
 						<p class="description">
 							<?php esc_html_e( 'One host per line. Requests to these always go through. A name like *.example.com covers every subdomain but not example.com itself.', 'axle-staging-guard' ); ?>
 						</p>
-						<p class="description asg-always">
+						<p class="description axle-sg-always">
 							<?php
 							/* translators: %s: list of host names. */
 							echo esc_html( sprintf( __( 'Always allowed: %s, and this machine (localhost, 127.0.0.1).', 'axle-staging-guard' ), implode( ', ', $http['defaults'] ) ) );
@@ -647,9 +653,9 @@ final class SettingsPage implements Service {
 					</td>
 				</tr>
 				<tr>
-					<th scope="row"><label for="asg-http-block"><?php esc_html_e( 'Blocked hosts', 'axle-staging-guard' ); ?></label></th>
+					<th scope="row"><label for="axle-sg-http-block"><?php esc_html_e( 'Blocked hosts', 'axle-staging-guard' ); ?></label></th>
 					<td>
-						<textarea id="asg-http-block" name="http_blocklist" rows="3" class="large-text code" placeholder="api.stripe.com&#10;*.mailchimp.com" <?php disabled( $fixed['blocklist'] ); ?>><?php echo esc_textarea( implode( "\n", (array) $saved['http_blocklist'] ) ); ?></textarea>
+						<textarea id="axle-sg-http-block" name="http_blocklist" rows="3" class="large-text code" placeholder="api.stripe.com&#10;*.mailchimp.com" <?php disabled( $fixed['blocklist'] ); ?>><?php echo esc_textarea( implode( "\n", (array) $saved['http_blocklist'] ) ); ?></textarea>
 						<p class="description"><?php esc_html_e( 'Optional. One host per line. These are blocked in every mode, even in allow all and log only, and even when they are also allowed above.', 'axle-staging-guard' ); ?></p>
 					</td>
 				</tr>
@@ -681,7 +687,7 @@ final class SettingsPage implements Service {
 			'theme'     => __( 'Theme', 'axle-staging-guard' ),
 		);
 		?>
-		<section class="axle-card asg-log asg-http-log">
+		<section class="axle-card axle-sg-log axle-sg-http-log">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Stopped and recorded requests', 'axle-staging-guard' ); ?></h2>
 			<?php if ( ! $log ) : ?>
 				<div class="axle-empty">
@@ -712,17 +718,17 @@ final class SettingsPage implements Service {
 						foreach ( $log as $entry ) :
 							list( $caller_type, $caller_slug ) = array_pad( explode( ':', (string) $entry['caller'], 2 ), 2, '' );
 							?>
-							<tr class="asg-http-row">
+							<tr class="axle-sg-http-row">
 								<td>
-									<?php echo AxleUi::relative_time( (int) $entry['time'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside relative_time(). ?>
+									<?php echo wp_kses( AxleUi::relative_time( (int) $entry['time'] ), Html::allowed() ); ?>
 									<br><small>
 										<?php
 										/* translators: %s: how long ago, such as "2 hours ago". */
-										printf( esc_html__( 'First seen %s', 'axle-staging-guard' ), AxleUi::relative_time( (int) $entry['first'] ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside relative_time().
+										echo wp_kses( sprintf( esc_html__( 'First seen %s', 'axle-staging-guard' ), AxleUi::relative_time( (int) $entry['first'] ) ), Html::allowed() );
 										?>
 									</small>
 								</td>
-								<td><code class="asg-http-url"><?php echo esc_html( $entry['method'] . ' ' . $entry['host'] . $entry['path'] ); ?></code></td>
+								<td><code class="axle-sg-http-url"><?php echo esc_html( $entry['method'] . ' ' . $entry['host'] . $entry['path'] ); ?></code></td>
 								<td>
 									<?php
 									if ( isset( $callers[ $caller_type ] ) && '' !== $caller_slug ) {
@@ -760,7 +766,7 @@ final class SettingsPage implements Service {
 				<?php
 				Confirm::render(
 					array(
-						'id'      => 'asg-clear-http',
+						'id'      => 'axle-sg-clear-http',
 						'action'  => self::ACTION,
 						'fields'  => array( 'task' => 'clear_http_log' ),
 						'open'    => __( 'Clear request list', 'axle-staging-guard' ),
@@ -784,16 +790,16 @@ final class SettingsPage implements Service {
 		?>
 			<?php $this->render_notices(); ?>
 
-			<div class="axle-grid asg-tools">
+			<div class="axle-grid axle-sg-tools">
 				<section class="axle-card">
 					<h2 class="axle-card__title"><?php esc_html_e( 'Send a test email', 'axle-staging-guard' ); ?></h2>
 					<p><?php echo esc_html( $guarded ? __( 'See what happens to email from this copy.', 'axle-staging-guard' ) : __( 'This is the live site, so the test email is really sent.', 'axle-staging-guard' ) ); ?></p>
-					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="asg-inline-form">
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="axle-sg-inline-form">
 						<?php wp_nonce_field( self::ACTION ); ?>
 						<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
 						<input type="hidden" name="task" value="test_email">
-						<label for="asg-test-to" class="screen-reader-text"><?php esc_html_e( 'Send to', 'axle-staging-guard' ); ?></label>
-						<input type="email" id="asg-test-to" name="test_to" class="regular-text" value="<?php echo esc_attr( wp_get_current_user()->user_email ); ?>" required>
+						<label for="axle-sg-test-to" class="screen-reader-text"><?php esc_html_e( 'Send to', 'axle-staging-guard' ); ?></label>
+						<input type="email" id="axle-sg-test-to" name="test_to" class="regular-text" value="<?php echo esc_attr( wp_get_current_user()->user_email ); ?>" required>
 						<?php submit_button( __( 'Send', 'axle-staging-guard' ), 'secondary', 'submit', false ); ?>
 					</form>
 				</section>
@@ -801,12 +807,12 @@ final class SettingsPage implements Service {
 				<section class="axle-card">
 					<h2 class="axle-card__title"><?php esc_html_e( 'Test a URL', 'axle-staging-guard' ); ?></h2>
 					<p><?php esc_html_e( 'See what would happen to a request to an address. Nothing is sent and nothing is recorded.', 'axle-staging-guard' ); ?></p>
-					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="asg-inline-form">
+					<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="axle-sg-inline-form">
 						<?php wp_nonce_field( self::ACTION ); ?>
 						<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
 						<input type="hidden" name="task" value="test_url">
-						<label for="asg-test-url" class="screen-reader-text"><?php esc_html_e( 'Address to test', 'axle-staging-guard' ); ?></label>
-						<input type="url" id="asg-test-url" name="test_url" class="regular-text" placeholder="https://api.stripe.com/v1/charges" required>
+						<label for="axle-sg-test-url" class="screen-reader-text"><?php esc_html_e( 'Address to test', 'axle-staging-guard' ); ?></label>
+						<input type="url" id="axle-sg-test-url" name="test_url" class="regular-text" placeholder="https://api.stripe.com/v1/charges" required>
 						<?php submit_button( __( 'Test URL', 'axle-staging-guard' ), 'secondary', 'submit', false ); ?>
 					</form>
 				</section>
@@ -848,9 +854,9 @@ final class SettingsPage implements Service {
 				<p><?php esc_html_e( 'No supported plugin is set up on this site yet. Supported: WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On and WP Mail SMTP.', 'axle-staging-guard' ); ?></p>
 			</div>
 		<?php else : ?>
-			<fieldset class="asg-test-items">
+			<fieldset class="axle-sg-test-items">
 				<legend class="screen-reader-text"><?php esc_html_e( 'Switch these to test mode on every copy', 'axle-staging-guard' ); ?></legend>
-				<ul class="asg-test-list">
+				<ul class="axle-sg-test-list">
 					<?php foreach ( $items as $item ) : ?>
 						<li>
 							<label>
@@ -895,8 +901,8 @@ final class SettingsPage implements Service {
 		);
 		$pending = $this->test_mode->pending();
 		?>
-		<section class="axle-card asg-test-results" aria-labelledby="asg-test-results-title">
-			<h2 class="axle-card__title" id="asg-test-results-title"><?php esc_html_e( 'What changed on this copy', 'axle-staging-guard' ); ?></h2>
+		<section class="axle-card axle-sg-test-results" aria-labelledby="axle-sg-test-results-title">
+			<h2 class="axle-card__title" id="axle-sg-test-results-title"><?php esc_html_e( 'What changed on this copy', 'axle-staging-guard' ); ?></h2>
 			<div class="axle-scroll" tabindex="0" role="region" aria-label="<?php esc_attr_e( 'What changed on this copy', 'axle-staging-guard' ); ?>">
 				<table class="widefat striped">
 					<thead>
@@ -912,7 +918,7 @@ final class SettingsPage implements Service {
 									<strong><?php echo esc_html( $row['label'] ); ?></strong>
 									<?php $undo = $this->test_mode->undo_link( $row['id'] ); ?>
 									<?php if ( '' !== $undo ) : ?>
-										<div class="row-actions visible"><span class="undo"><?php echo $undo; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built and escaped by Recipe::undo_link(). ?></span></div>
+										<div class="row-actions visible"><span class="undo"><?php echo wp_kses( $undo, Html::allowed() ); ?></span></div>
 									<?php endif; ?>
 								</td>
 								<td><span class="axle-badge axle-badge--<?php echo esc_attr( $states[ $row['state'] ][0] ); ?>"><?php echo esc_html( $states[ $row['state'] ][1] ); ?></span></td>
@@ -945,7 +951,7 @@ final class SettingsPage implements Service {
 	 */
 	private function render_button( string $task, string $label ): void {
 		?>
-		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="asg-button-form">
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" class="axle-sg-button-form">
 			<?php wp_nonce_field( self::ACTION ); ?>
 			<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
 			<input type="hidden" name="task" value="<?php echo esc_attr( $task ); ?>">
@@ -971,14 +977,14 @@ final class SettingsPage implements Service {
 				'title' => __( 'Tell Staging Guard which copy is the live site', 'axle-staging-guard' ),
 				'text'  => __( 'Lock production once, on the live site. Without it, a copy of the site cannot tell it is a copy.', 'axle-staging-guard' ),
 				'done'  => 'default' !== $this->environment->source(),
-				'url'   => '#asg-lock',
+				'url'   => '#axle-sg-lock',
 				'label' => __( 'Set the lock', 'axle-staging-guard' ),
 			),
 			array(
 				'title' => __( 'See which services this site calls', 'axle-staging-guard' ),
 				'text'  => __( 'Keep outgoing requests on log only for a day, then block everything except the hosts you list.', 'axle-staging-guard' ),
 				'done'  => 'block' === $this->http->policy()['mode'] || $this->http->log()->count_since( 0 ) > 0,
-				'url'   => '#asg-http',
+				'url'   => '#axle-sg-http',
 				'label' => __( 'Open request settings', 'axle-staging-guard' ),
 			),
 			array(
@@ -994,8 +1000,8 @@ final class SettingsPage implements Service {
 			return;
 		}
 		?>
-		<section class="axle-card asg-steps" aria-labelledby="asg-steps-title">
-			<h2 class="axle-card__title" id="asg-steps-title"><?php esc_html_e( 'Get started', 'axle-staging-guard' ); ?></h2>
+		<section class="axle-card axle-sg-steps" aria-labelledby="axle-sg-steps-title">
+			<h2 class="axle-card__title" id="axle-sg-steps-title"><?php esc_html_e( 'Get started', 'axle-staging-guard' ); ?></h2>
 			<ol class="axle-steps">
 				<?php foreach ( $steps as $step ) : ?>
 					<li class="axle-step">
@@ -1051,23 +1057,22 @@ final class SettingsPage implements Service {
 	 * Undoes the last change that offered an Undo link.
 	 */
 	public function handle_undo(): void {
+		check_admin_referer( self::UNDO_ACTION );
+
 		if ( ! current_user_can( self::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-staging-guard' ), 403 );
 		}
 
-		check_admin_referer( self::UNDO_ACTION );
-
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Checked above.
 		$what = isset( $_GET['what'] ) ? sanitize_key( wp_unslash( $_GET['what'] ) ) : '';
 		$tab  = isset( $_GET['tab'] ) ? sanitize_key( wp_unslash( $_GET['tab'] ) ) : 'settings';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$item = isset( $_GET['item'] ) ? sanitize_key( wp_unslash( $_GET['item'] ) ) : '';
 		$args = array( 'tab' => $tab );
 
 		switch ( $what ) {
 			case 'gate_on':
 				$result = $this->gate->enable();
 				if ( is_wp_error( $result ) ) {
-					$args['sg_error'] = $result->get_error_code();
+					$args['axle_sg_error'] = $result->get_error_code();
 				}
 				break;
 
@@ -1084,15 +1089,13 @@ final class SettingsPage implements Service {
 				break;
 
 			case 'test_mode':
-				// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Checked above.
-				$item    = isset( $_GET['item'] ) ? sanitize_key( wp_unslash( $_GET['item'] ) ) : '';
 				$adapter = Adapters::get( $item );
 				if ( null === $adapter || ! Adapters::user_can( $item, $adapter ) ) {
 					wp_die( esc_html__( 'Sorry, you are not allowed to change this item.', 'axle-staging-guard' ), 403 );
 				}
 				$result = $this->test_mode->undo( $item );
 				if ( is_wp_error( $result ) ) {
-					$args['sg_error'] = 'nothing_to_undo';
+					$args['axle_sg_error'] = 'nothing_to_undo';
 				}
 				break;
 
@@ -1103,13 +1106,13 @@ final class SettingsPage implements Service {
 					$this->hold->save( (array) $state[0], array() );
 					$this->settings->update( array( 'cron_decided' => (array) $state[1] ), false );
 				} else {
-					$args['sg_error'] = 'nothing_to_undo';
+					$args['axle_sg_error'] = 'nothing_to_undo';
 				}
 				break;
 		}
 
-		if ( ! isset( $args['sg_error'] ) ) {
-			$args['sg_message'] = 'undone';
+		if ( ! isset( $args['axle_sg_error'] ) ) {
+			$args['axle_sg_message'] = 'undone';
 		}
 
 		wp_safe_redirect( add_query_arg( $args, admin_url( 'tools.php?page=' . self::SLUG ) ) );
@@ -1120,10 +1123,8 @@ final class SettingsPage implements Service {
 	 * Prints the result of the last action.
 	 */
 	private function render_notices(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display-only values set by our own redirect.
-		$message = isset( $_GET['sg_message'] ) ? sanitize_key( wp_unslash( $_GET['sg_message'] ) ) : '';
-		$result  = isset( $_GET['sg_test'] ) ? sanitize_key( wp_unslash( $_GET['sg_test'] ) ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$message = Request::key( 'axle_sg_message' );
+		$result  = Request::key( 'axle_sg_test' );
 
 		$messages = array(
 			'saved'        => __( 'Settings saved.', 'axle-staging-guard' ),
@@ -1149,34 +1150,30 @@ final class SettingsPage implements Service {
 		);
 
 		if ( isset( $messages[ $message ] ) ) {
-			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value set by our own redirect.
-			$undo = isset( $_GET['sg_undo'] ) ? self::undo_link( sanitize_key( wp_unslash( $_GET['sg_undo'] ) ), 'settings' ) : '';
 			printf(
-				'<div class="notice notice-success is-dismissible asg-notice" role="status"><p>%1$s%2$s</p></div>',
+				'<div class="notice notice-success is-dismissible axle-sg-notice" role="status"><p>%1$s %2$s</p></div>',
 				esc_html( $messages[ $message ] ),
-				'' !== $undo ? ' ' . $undo : '' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built and escaped by undo_link().
+				wp_kses( self::undo_link( Request::key( 'axle_sg_undo' ), 'settings' ), Html::allowed() )
 			);
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only flag set by our own redirect.
-		$checked = isset( $_GET['sg_url'] ) ? get_transient( $this->url_result_key() ) : false;
+		$checked = '' !== Request::text( 'axle_sg_url' ) ? get_transient( $this->url_result_key() ) : false;
 		if ( is_array( $checked ) ) {
 			delete_transient( $this->url_result_key() );
 			printf(
-				'<div class="notice notice-info is-dismissible asg-notice asg-url-result" role="status"><p><strong>%1$s</strong> %2$s</p></div>',
+				'<div class="notice notice-info is-dismissible axle-sg-notice axle-sg-url-result" role="status"><p><strong>%1$s</strong> %2$s</p></div>',
 				esc_html( sprintf( /* translators: %s: address without query string. */ __( 'Result for %s:', 'axle-staging-guard' ), $checked['host'] . $checked['path'] ) ),
 				esc_html( $checked['explanation'] )
 			);
 		}
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Display-only value set by our own redirect.
-		$error = isset( $_GET['sg_error'] ) ? sanitize_key( wp_unslash( $_GET['sg_error'] ) ) : $message;
+		$error = '' !== Request::key( 'axle_sg_error' ) ? Request::key( 'axle_sg_error' ) : $message;
 		if ( isset( $errors[ $error ] ) ) {
-			printf( '<div class="notice notice-error is-dismissible asg-notice" role="alert"><p>%s</p></div>', esc_html( $errors[ $error ] ) );
+			printf( '<div class="notice notice-error is-dismissible axle-sg-notice" role="alert"><p>%s</p></div>', esc_html( $errors[ $error ] ) );
 		}
 
 		if ( isset( $tests[ $result ] ) ) {
-			printf( '<div class="notice notice-%s is-dismissible asg-notice asg-test-result" role="status"><p>%s</p></div>', 'failed' === $result ? 'error' : 'info', esc_html( $tests[ $result ] ) );
+			printf( '<div class="notice notice-%1$s is-dismissible axle-sg-notice axle-sg-test-result" role="status"><p>%2$s</p></div>', esc_attr( 'failed' === $result ? 'error' : 'info' ), esc_html( $tests[ $result ] ) );
 		}
 	}
 
@@ -1184,11 +1181,11 @@ final class SettingsPage implements Service {
 	 * Handles every form on the screen.
 	 */
 	public function handle_form(): void {
+		check_admin_referer( self::ACTION );
+
 		if ( ! current_user_can( self::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-staging-guard' ), 403 );
 		}
-
-		check_admin_referer( self::ACTION );
 
 		$task = isset( $_POST['task'] ) ? sanitize_key( wp_unslash( $_POST['task'] ) ) : '';
 		$args = array();
@@ -1196,40 +1193,40 @@ final class SettingsPage implements Service {
 		switch ( $task ) {
 			case 'lock':
 				$this->environment->lock();
-				$args['sg_message'] = 'locked';
-				$args['sg_undo']    = 'unlock';
+				$args['axle_sg_message'] = 'locked';
+				$args['axle_sg_undo']    = 'unlock';
 				break;
 
 			case 'unlock':
 				$this->environment->unlock();
-				$args['sg_message'] = 'unlocked';
-				$args['sg_undo']    = 'lock';
+				$args['axle_sg_message'] = 'unlocked';
+				$args['axle_sg_undo']    = 'lock';
 				break;
 
 			case 'clear_log':
 				$this->mail->log()->clear();
-				$args['sg_message'] = 'cleared';
-				$args['tab']        = 'logs';
+				$args['axle_sg_message'] = 'cleared';
+				$args['tab']             = 'logs';
 				break;
 
 			case 'clear_http_log':
 				$this->http->log()->clear();
-				$args['sg_message'] = 'http_cleared';
-				$args['tab']        = 'logs';
+				$args['axle_sg_message'] = 'http_cleared';
+				$args['tab']             = 'logs';
 				break;
 
 			case 'dismiss_steps':
 				$dismissed   = array_filter( (array) get_user_meta( get_current_user_id(), self::STEPS_META, true ) );
 				$dismissed[] = 'overview';
 				update_user_meta( get_current_user_id(), self::STEPS_META, array_values( array_unique( $dismissed ) ) );
-				$args['sg_message'] = 'steps_hidden';
+				$args['axle_sg_message'] = 'steps_hidden';
 				break;
 
 			case 'test_url':
 				$url = isset( $_POST['test_url'] ) ? trim( sanitize_text_field( wp_unslash( $_POST['test_url'] ) ) ) : '';
 				if ( ! HttpRules::is_url( $url ) ) {
-					$args['sg_message'] = 'bad_url';
-					$args['tab']        = 'logs';
+					$args['axle_sg_message'] = 'bad_url';
+					$args['tab']             = 'logs';
 				} else {
 					$decision = $this->http->evaluate( $url );
 					// Kept for one page view. The address itself, which may carry a key, never goes into a redirect.
@@ -1242,8 +1239,8 @@ final class SettingsPage implements Service {
 						),
 						MINUTE_IN_SECONDS
 					);
-					$args['sg_url'] = 1;
-					$args['tab']    = 'logs';
+					$args['axle_sg_url'] = 1;
+					$args['tab']         = 'logs';
 				}
 				break;
 
@@ -1266,18 +1263,18 @@ final class SettingsPage implements Service {
 					}
 				}
 				$this->settings->update( $changes );
-				$args['sg_message'] = 'http_saved';
+				$args['axle_sg_message'] = 'http_saved';
 				break;
 
 			case 'test_mode_apply':
-				$this->test_mode->apply_pending();
-				$args['sg_message'] = 'tm_applied';
+				$this->test_mode->apply_pending( true );
+				$args['axle_sg_message'] = 'tm_applied';
 				break;
 
 			case 'test_email':
-				$to              = isset( $_POST['test_to'] ) ? sanitize_email( wp_unslash( $_POST['test_to'] ) ) : '';
-				$args['sg_test'] = is_email( $to ) ? $this->mail->send_test( $to ) : 'failed';
-				$args['tab']     = 'logs';
+				$to                   = isset( $_POST['test_to'] ) ? sanitize_email( wp_unslash( $_POST['test_to'] ) ) : '';
+				$args['axle_sg_test'] = is_email( $to ) ? $this->mail->send_test( $to ) : 'failed';
+				$args['tab']          = 'logs';
 				break;
 
 			case 'save':
@@ -1317,12 +1314,12 @@ final class SettingsPage implements Service {
 				$this->settings->update( $changes );
 
 				if ( isset( $_POST['tm_present'] ) ) {
-					$ids = isset( $_POST['test_mode_items'] ) ? array_map( 'sanitize_key', (array) wp_unslash( $_POST['test_mode_items'] ) ) : array(); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each id is passed through sanitize_key().
+					$ids = isset( $_POST['test_mode_items'] ) ? array_map( 'sanitize_key', (array) wp_unslash( $_POST['test_mode_items'] ) ) : array();
 					$this->test_mode->save( $ids );
 					// A copy switches newly ticked items right away: the first request is this one.
-					$this->test_mode->apply_pending();
+					$this->test_mode->apply_pending( true );
 				}
-				$args['sg_message'] = 'saved';
+				$args['axle_sg_message'] = 'saved';
 				break;
 		}
 

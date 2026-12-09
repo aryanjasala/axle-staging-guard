@@ -7,6 +7,7 @@
 
 namespace AryanX\Axle\StagingGuard\TestMode;
 
+use AryanX\Axle\StagingGuard\Admin\Html;
 use AryanX\Axle\StagingGuard\Admin\SettingsPage;
 use AryanX\Axle\StagingGuard\Environment;
 use AryanX\Axle\StagingGuard\Service;
@@ -18,7 +19,12 @@ defined( 'ABSPATH' ) || exit;
  * A person ticks items on the live site. The tick list lives in the database,
  * does nothing on live and travels with every copy of the database. On the
  * first request on a copy each ticked item is switched to test mode once, the
- * old value is kept so it can be undone, and a notice says what changed.
+ * old value is kept so it can be undone, and a notice on Tools > Staging Guard
+ * says what changed.
+ *
+ * Only one saved setting of each ticked plugin changes. No plugin is ever
+ * activated, deactivated, installed or removed, and an option that does not
+ * exist is never created.
  *
  * Nothing here runs on the live site: apply() refuses unless the guards are on.
  */
@@ -223,9 +229,10 @@ final class Recipe implements Service {
 	/**
 	 * Switches every pending item to test mode. Runs on the first request on a copy.
 	 *
+	 * @param bool $only_allowed Whether to switch only the items the current user manages. True when a person asks for it on the screen.
 	 * @return string[] The items switched.
 	 */
-	public function apply_pending(): array {
+	public function apply_pending( bool $only_allowed = false ): array {
 		// One saved list is read on every request on a copy. Nothing ticked means nothing more to do.
 		if ( ! $this->state()['items'] || ! $this->environment->is_guarded() || ! $this->is_enabled() || ! $this->pending() ) {
 			return array();
@@ -241,6 +248,11 @@ final class Recipe implements Service {
 
 		$done = array();
 		foreach ( $this->pending() as $id ) {
+			$adapter = Adapters::get( $id );
+			if ( $only_allowed && ( null === $adapter || ! Adapters::user_can( $id, $adapter ) ) ) {
+				continue;
+			}
+
 			$result = $this->apply( $id );
 			if ( is_array( $result ) && 'applied' === $result['state'] ) {
 				$done[] = $id;
@@ -473,6 +485,8 @@ final class Recipe implements Service {
 
 	/**
 	 * Tells the people who manage Staging Guard what the first request on this copy changed.
+	 *
+	 * Only on Tools > Staging Guard, never across wp-admin, and dismissible.
 	 */
 	public function render_notice(): void {
 		$state = $this->state();
@@ -482,7 +496,7 @@ final class Recipe implements Service {
 		}
 
 		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		if ( $screen && 'tools_page_' . SettingsPage::SLUG === $screen->id ) {
+		if ( ! $screen || 'tools_page_' . SettingsPage::SLUG !== $screen->id ) {
 			return;
 		}
 
@@ -501,10 +515,10 @@ final class Recipe implements Service {
 		}
 
 		printf(
-			'<div class="notice notice-warning asg-notice" role="status"><p><strong>%1$s</strong> %2$s</p><ul class="ul-disc">%3$s</ul><p><a href="%4$s" class="button">%5$s</a></p></div>',
+			'<div class="notice notice-warning is-dismissible axle-sg-notice axle-sg-test-mode-notice" role="status"><p><strong>%1$s</strong> %2$s</p><ul class="ul-disc">%3$s</ul><p><a href="%4$s" class="button">%5$s</a></p></div>',
 			esc_html__( 'This copy was switched to test mode.', 'axle-staging-guard' ),
 			esc_html__( 'The first request on this copy changed these settings, as ticked on the live site:', 'axle-staging-guard' ),
-			implode( '', $lines ), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Each line is built from escaped parts above.
+			wp_kses( implode( '', $lines ), Html::allowed() ),
 			esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=' . self::DISMISS_ACTION ), self::DISMISS_ACTION ) ),
 			esc_html__( 'Got it', 'axle-staging-guard' )
 		);
@@ -514,11 +528,12 @@ final class Recipe implements Service {
 	 * Handles the "Got it" button.
 	 */
 	public function handle_dismiss(): void {
+		check_admin_referer( self::DISMISS_ACTION );
+
 		if ( ! current_user_can( SettingsPage::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-staging-guard' ), 403 );
 		}
 
-		check_admin_referer( self::DISMISS_ACTION );
 		$this->dismiss();
 
 		wp_safe_redirect( wp_get_referer() ? wp_get_referer() : admin_url() );

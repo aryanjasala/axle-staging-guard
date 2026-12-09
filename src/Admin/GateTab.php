@@ -10,6 +10,7 @@ namespace AryanX\Axle\StagingGuard\Admin;
 use AryanX\Axle\StagingGuard\Environment;
 use AryanX\Axle\StagingGuard\Gate\Access;
 use AryanX\Axle\StagingGuard\Gate\Gate;
+use AryanX\Axle\StagingGuard\Request;
 use AryanX\Axle\StagingGuard\Service;
 use AryanX\Axle\StagingGuard\Settings;
 
@@ -115,12 +116,10 @@ final class GateTab implements Service {
 	 * Prints the notice for the last action.
 	 */
 	private function render_notices(): void {
-		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Display-only values set by our own redirect.
-		$message = isset( $_GET['sg_message'] ) ? sanitize_key( wp_unslash( $_GET['sg_message'] ) ) : '';
-		$error   = isset( $_GET['sg_error'] ) ? sanitize_key( wp_unslash( $_GET['sg_error'] ) ) : '';
-		$link_id = isset( $_GET['sg_link'] ) ? sanitize_key( wp_unslash( $_GET['sg_link'] ) ) : '';
-		$undo    = isset( $_GET['sg_undo'] ) ? sanitize_key( wp_unslash( $_GET['sg_undo'] ) ) : '';
-		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+		$message = Request::key( 'axle_sg_message' );
+		$error   = Request::key( 'axle_sg_error' );
+		$link_id = Request::key( 'axle_sg_link' );
+		$undo    = Request::key( 'axle_sg_undo' );
 
 		$messages = array(
 			'gate_saved'     => __( 'Gate settings saved.', 'axle-staging-guard' ),
@@ -132,11 +131,10 @@ final class GateTab implements Service {
 		);
 
 		if ( isset( $messages[ $message ] ) ) {
-			$undo_link = SettingsPage::undo_link( $undo, 'gate' );
 			printf(
-				'<div class="notice notice-success is-dismissible asg-notice" role="status"><p>%1$s%2$s</p></div>',
+				'<div class="notice notice-success is-dismissible axle-sg-notice" role="status"><p>%1$s %2$s</p></div>',
 				esc_html( $messages[ $message ] ),
-				'' !== $undo_link ? ' ' . $undo_link : '' // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built and escaped by SettingsPage::undo_link().
+				wp_kses( SettingsPage::undo_link( $undo, 'gate' ), Html::allowed() )
 			);
 		}
 
@@ -144,7 +142,7 @@ final class GateTab implements Service {
 			$link = $this->gate->links()->find( $link_id );
 			if ( $link ) {
 				printf(
-					'<div class="notice notice-success is-dismissible asg-notice asg-link-created" role="status"><p><strong>%1$s</strong></p><p><label for="asg-new-link" class="screen-reader-text">%2$s</label><input type="text" id="asg-new-link" class="large-text code" value="%3$s" readonly> <button type="button" class="button asg-copy" data-asg-copy="#asg-new-link">%4$s</button></p><p class="description">%5$s</p></div>',
+					'<div class="notice notice-success is-dismissible axle-sg-notice axle-sg-link-created" role="status"><p><strong>%1$s</strong></p><p><label for="axle-sg-new-link" class="screen-reader-text">%2$s</label><input type="text" id="axle-sg-new-link" class="large-text code" value="%3$s" readonly> <button type="button" class="button axle-sg-copy" data-axle-sg-copy="#axle-sg-new-link">%4$s</button></p><p class="description">%5$s</p></div>',
 					esc_html(
 						sprintf(
 							/* translators: %s: name of the link, such as "For Priya at the client". */
@@ -161,7 +159,7 @@ final class GateTab implements Service {
 		}
 
 		if ( '' !== $error ) {
-			printf( '<div class="notice notice-error is-dismissible asg-notice" role="alert"><p>%s</p></div>', esc_html( $this->error_text( $error ) ) );
+			printf( '<div class="notice notice-error is-dismissible axle-sg-notice" role="alert"><p>%s</p></div>', esc_html( $this->error_text( $error ) ) );
 		}
 	}
 
@@ -189,7 +187,7 @@ final class GateTab implements Service {
 		<?php endif; ?>
 
 		<div class="axle-stats">
-			<div class="axle-stat axle-stat--<?php echo $active ? 'good' : 'warning'; ?>">
+			<div class="axle-stat axle-stat--<?php echo esc_attr( $active ? 'good' : 'warning' ); ?>">
 				<span class="axle-stat__value"><?php echo $active ? esc_html__( 'On', 'axle-staging-guard' ) : esc_html__( 'Off', 'axle-staging-guard' ); ?></span>
 				<span class="axle-stat__label"><?php esc_html_e( 'password gate', 'axle-staging-guard' ); ?></span>
 			</div>
@@ -214,10 +212,10 @@ final class GateTab implements Service {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="asg-gate-password"><?php esc_html_e( 'Password', 'axle-staging-guard' ); ?></label></th>
+						<th scope="row"><label for="axle-sg-gate-password"><?php esc_html_e( 'Password', 'axle-staging-guard' ); ?></label></th>
 						<td>
-							<input type="password" id="asg-gate-password" name="gate_password" class="regular-text" autocomplete="new-password" aria-describedby="asg-gate-password-help">
-							<p class="description" id="asg-gate-password-help">
+							<input type="password" id="axle-sg-gate-password" name="gate_password" class="regular-text" autocomplete="new-password" aria-describedby="axle-sg-gate-password-help">
+							<p class="description" id="axle-sg-gate-password-help">
 								<?php
 								echo $this->gate->has_password()
 									? esc_html__( 'A password is set. Type a new one to change it. Everyone who entered the old one has to enter the new one.', 'axle-staging-guard' )
@@ -227,9 +225,9 @@ final class GateTab implements Service {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="asg-gate-ips"><?php esc_html_e( 'Skip the gate for IP addresses', 'axle-staging-guard' ); ?></label></th>
+						<th scope="row"><label for="axle-sg-gate-ips"><?php esc_html_e( 'Skip the gate for IP addresses', 'axle-staging-guard' ); ?></label></th>
 						<td>
-							<textarea id="asg-gate-ips" name="gate_ips" rows="3" class="large-text code" placeholder="203.0.113.7&#10;198.51.100.0/24"><?php echo esc_textarea( implode( "\n", (array) $saved['gate_ips'] ) ); ?></textarea>
+							<textarea id="axle-sg-gate-ips" name="gate_ips" rows="3" class="large-text code" placeholder="203.0.113.7&#10;198.51.100.0/24"><?php echo esc_textarea( implode( "\n", (array) $saved['gate_ips'] ) ); ?></textarea>
 							<p class="description">
 								<?php
 								$ip = $this->gate->client_ip();
@@ -248,9 +246,9 @@ final class GateTab implements Service {
 						</td>
 					</tr>
 					<tr>
-						<th scope="row"><label for="asg-gate-paths"><?php esc_html_e( 'Skip the gate for paths', 'axle-staging-guard' ); ?></label></th>
+						<th scope="row"><label for="axle-sg-gate-paths"><?php esc_html_e( 'Skip the gate for paths', 'axle-staging-guard' ); ?></label></th>
 						<td>
-							<textarea id="asg-gate-paths" name="gate_paths" rows="3" class="large-text code" placeholder="/health&#10;/webhooks/*&#10;/wp-json/my-plugin/v1/*"><?php echo esc_textarea( implode( "\n", (array) $saved['gate_paths'] ) ); ?></textarea>
+							<textarea id="axle-sg-gate-paths" name="gate_paths" rows="3" class="large-text code" placeholder="/health&#10;/webhooks/*&#10;/wp-json/my-plugin/v1/*"><?php echo esc_textarea( implode( "\n", (array) $saved['gate_paths'] ) ); ?></textarea>
 							<p class="description">
 								<?php
 								echo esc_html__( 'One path per line, for health checks and webhooks. A * matches anything, so /webhooks/* covers everything below it. Without these, a request to a path is stopped like any other visit.', 'axle-staging-guard' );
@@ -282,7 +280,7 @@ final class GateTab implements Service {
 	private function render_links( array $links ): void {
 		$store = $this->gate->links();
 		?>
-		<section class="axle-card asg-links">
+		<section class="axle-card axle-sg-links">
 			<h2 class="axle-card__title"><?php esc_html_e( 'Share links', 'axle-staging-guard' ); ?></h2>
 			<p><?php esc_html_e( 'A link lets one person in without the password, for a time you choose. Name it after the person, so you know whose it is.', 'axle-staging-guard' ); ?></p>
 
@@ -290,10 +288,10 @@ final class GateTab implements Service {
 				<?php wp_nonce_field( self::ACTION ); ?>
 				<input type="hidden" name="action" value="<?php echo esc_attr( self::ACTION ); ?>">
 				<input type="hidden" name="task" value="link_create">
-				<label for="asg-link-name" class="screen-reader-text"><?php esc_html_e( 'Name of the link', 'axle-staging-guard' ); ?></label>
-				<input type="text" id="asg-link-name" name="link_name" class="regular-text" maxlength="60" placeholder="<?php esc_attr_e( 'For Priya at the client', 'axle-staging-guard' ); ?>" required>
-				<label for="asg-link-days" class="screen-reader-text"><?php esc_html_e( 'How long it works', 'axle-staging-guard' ); ?></label>
-				<select id="asg-link-days" name="link_days">
+				<label for="axle-sg-link-name" class="screen-reader-text"><?php esc_html_e( 'Name of the link', 'axle-staging-guard' ); ?></label>
+				<input type="text" id="axle-sg-link-name" name="link_name" class="regular-text" maxlength="60" placeholder="<?php esc_attr_e( 'For Priya at the client', 'axle-staging-guard' ); ?>" required>
+				<label for="axle-sg-link-days" class="screen-reader-text"><?php esc_html_e( 'How long it works', 'axle-staging-guard' ); ?></label>
+				<select id="axle-sg-link-days" name="link_days">
 					<?php foreach ( $store->durations() as $days ) : ?>
 						<option value="<?php echo esc_attr( (string) $days ); ?>" <?php selected( 7, $days ); ?>>
 							<?php
@@ -322,25 +320,25 @@ final class GateTab implements Service {
 							<tr>
 								<th scope="col"><?php esc_html_e( 'Name', 'axle-staging-guard' ); ?></th>
 								<th scope="col"><?php esc_html_e( 'Status', 'axle-staging-guard' ); ?></th>
-								<th scope="col" class="asg-hide-narrow"><?php esc_html_e( 'Expires', 'axle-staging-guard' ); ?></th>
-								<th scope="col" class="asg-hide-narrow"><?php esc_html_e( 'Last used', 'axle-staging-guard' ); ?></th>
-								<th scope="col" class="asg-hide-narrow"><?php esc_html_e( 'Visits', 'axle-staging-guard' ); ?></th>
+								<th scope="col" class="axle-sg-hide-narrow"><?php esc_html_e( 'Expires', 'axle-staging-guard' ); ?></th>
+								<th scope="col" class="axle-sg-hide-narrow"><?php esc_html_e( 'Last used', 'axle-staging-guard' ); ?></th>
+								<th scope="col" class="axle-sg-hide-narrow"><?php esc_html_e( 'Visits', 'axle-staging-guard' ); ?></th>
 								<th scope="col"><?php esc_html_e( 'Actions', 'axle-staging-guard' ); ?></th>
 							</tr>
 						</thead>
 						<tbody>
 							<?php foreach ( $links as $link ) : ?>
 								<?php $works = $store->is_active( $link ); ?>
-								<tr class="asg-link-row">
+								<tr class="axle-sg-link-row">
 									<td><?php echo esc_html( $link['name'] ); ?></td>
-									<td><span class="axle-badge axle-badge--<?php echo $works ? 'good' : 'neutral'; ?>"><?php echo $works ? esc_html__( 'Works', 'axle-staging-guard' ) : esc_html__( 'Expired', 'axle-staging-guard' ); ?></span></td>
-									<td class="asg-hide-narrow"><?php echo AxleUi::relative_time( (int) $link['expires'] ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside relative_time(). ?></td>
-									<td class="asg-hide-narrow"><?php echo AxleUi::relative_time( (int) $link['last_used'], __( 'Never used', 'axle-staging-guard' ) ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Escaped inside relative_time(). ?></td>
-									<td class="asg-hide-narrow"><?php echo esc_html( number_format_i18n( (int) $link['uses'] ) ); ?></td>
+									<td><span class="axle-badge axle-badge--<?php echo esc_attr( $works ? 'good' : 'neutral' ); ?>"><?php echo $works ? esc_html__( 'Works', 'axle-staging-guard' ) : esc_html__( 'Expired', 'axle-staging-guard' ); ?></span></td>
+									<td class="axle-sg-hide-narrow"><?php echo wp_kses( AxleUi::relative_time( (int) $link['expires'] ), Html::allowed() ); ?></td>
+									<td class="axle-sg-hide-narrow"><?php echo wp_kses( AxleUi::relative_time( (int) $link['last_used'], __( 'Never used', 'axle-staging-guard' ) ), Html::allowed() ); ?></td>
+									<td class="axle-sg-hide-narrow"><?php echo esc_html( number_format_i18n( (int) $link['uses'] ) ); ?></td>
 									<td>
-										<div class="asg-row-actions">
+										<div class="axle-sg-row-actions">
 											<?php if ( $works ) : ?>
-												<label class="screen-reader-text" for="asg-link-url-<?php echo esc_attr( $link['id'] ); ?>">
+												<label class="screen-reader-text" for="axle-sg-link-url-<?php echo esc_attr( $link['id'] ); ?>">
 													<?php
 													echo esc_html(
 														sprintf(
@@ -351,13 +349,13 @@ final class GateTab implements Service {
 													);
 													?>
 												</label>
-												<input type="text" id="asg-link-url-<?php echo esc_attr( $link['id'] ); ?>" class="asg-link-url" value="<?php echo esc_attr( $store->url( $link ) ); ?>" readonly>
-												<button type="button" class="button asg-copy" data-asg-copy="#asg-link-url-<?php echo esc_attr( $link['id'] ); ?>"><?php esc_html_e( 'Copy link', 'axle-staging-guard' ); ?></button>
+												<input type="text" id="axle-sg-link-url-<?php echo esc_attr( $link['id'] ); ?>" class="axle-sg-link-url" value="<?php echo esc_attr( $store->url( $link ) ); ?>" readonly>
+												<button type="button" class="button axle-sg-copy" data-axle-sg-copy="#axle-sg-link-url-<?php echo esc_attr( $link['id'] ); ?>"><?php esc_html_e( 'Copy link', 'axle-staging-guard' ); ?></button>
 											<?php endif; ?>
 											<?php
 											Confirm::render(
 												array(
-													'id'   => 'asg-revoke-' . $link['id'],
+													'id'   => 'axle-sg-revoke-' . $link['id'],
 													'action' => self::ACTION,
 													'fields' => array(
 														'task'    => 'link_revoke',
@@ -396,18 +394,26 @@ final class GateTab implements Service {
 	 * Handles the forms on the tab.
 	 */
 	public function handle_form(): void {
+		check_admin_referer( self::ACTION );
+
 		if ( ! current_user_can( SettingsPage::capability() ) ) {
 			wp_die( esc_html__( 'Sorry, you are not allowed to change these settings.', 'axle-staging-guard' ), 403 );
 		}
-
-		check_admin_referer( self::ACTION );
 
 		$task = isset( $_POST['task'] ) ? sanitize_key( wp_unslash( $_POST['task'] ) ) : '';
 		$args = array( 'tab' => 'gate' );
 
 		switch ( $task ) {
 			case 'save_gate':
-				$args += $this->save_gate();
+				$args += $this->save_gate(
+					array(
+						// Sanitized the way Gate::normalize_password() does it, then hashed.
+						'password' => isset( $_POST['gate_password'] ) ? sanitize_text_field( wp_unslash( $_POST['gate_password'] ) ) : '',
+						'enable'   => ! empty( $_POST['gate_enabled'] ),
+						'ips'      => isset( $_POST['gate_ips'] ) ? Access::parse_ips( sanitize_textarea_field( wp_unslash( $_POST['gate_ips'] ) ) ) : array(),
+						'paths'    => isset( $_POST['gate_paths'] ) ? Access::parse_paths( sanitize_textarea_field( wp_unslash( $_POST['gate_paths'] ) ) ) : array(),
+					)
+				);
 				break;
 
 			case 'link_create':
@@ -415,19 +421,19 @@ final class GateTab implements Service {
 				$days   = isset( $_POST['link_days'] ) ? absint( wp_unslash( $_POST['link_days'] ) ) : 0;
 				$result = $this->gate->links()->create( $name, $days, get_current_user_id() );
 				if ( is_wp_error( $result ) ) {
-					$args['sg_error'] = $result->get_error_code();
+					$args['axle_sg_error'] = $result->get_error_code();
 				} else {
-					$args['sg_message'] = 'link_created';
-					$args['sg_link']    = $result['id'];
+					$args['axle_sg_message'] = 'link_created';
+					$args['axle_sg_link']    = $result['id'];
 				}
 				break;
 
 			case 'link_revoke':
 				$id = isset( $_POST['link_id'] ) ? sanitize_key( wp_unslash( $_POST['link_id'] ) ) : '';
 				if ( $this->gate->links()->revoke( $id ) ) {
-					$args['sg_message'] = 'link_revoked';
+					$args['axle_sg_message'] = 'link_revoked';
 				} else {
-					$args['sg_error'] = 'not_found';
+					$args['axle_sg_error'] = 'not_found';
 				}
 				break;
 		}
@@ -439,15 +445,14 @@ final class GateTab implements Service {
 	/**
 	 * Saves the password, the switch and the exceptions.
 	 *
+	 * @param array{password: string, enable: bool, ips: string[], paths: string[]} $fields Sanitized form fields, read after the nonce check.
 	 * @return array Query arguments for the redirect.
 	 */
-	private function save_gate(): array {
-		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Checked in handle_form().
-		$password = isset( $_POST['gate_password'] ) ? (string) wp_unslash( $_POST['gate_password'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- A password is stored hashed, exactly as typed.
-		$enable   = ! empty( $_POST['gate_enabled'] );
-		$ips      = isset( $_POST['gate_ips'] ) ? Access::parse_ips( sanitize_textarea_field( wp_unslash( $_POST['gate_ips'] ) ) ) : array();
-		$paths    = isset( $_POST['gate_paths'] ) ? Access::parse_paths( sanitize_textarea_field( wp_unslash( $_POST['gate_paths'] ) ) ) : array();
-		// phpcs:enable WordPress.Security.NonceVerification.Missing
+	private function save_gate( array $fields ): array {
+		$password = (string) $fields['password'];
+		$enable   = (bool) $fields['enable'];
+		$ips      = (array) $fields['ips'];
+		$paths    = (array) $fields['paths'];
 
 		$was_on  = (bool) $this->settings->get( 'gate_enabled' );
 		$changed = '';
@@ -455,7 +460,7 @@ final class GateTab implements Service {
 		if ( '' !== $password ) {
 			$result = $this->gate->set_password( $password );
 			if ( is_wp_error( $result ) ) {
-				return array( 'sg_error' => $result->get_error_code() );
+				return array( 'axle_sg_error' => $result->get_error_code() );
 			}
 			$changed = 'password_saved';
 		}
@@ -470,7 +475,7 @@ final class GateTab implements Service {
 		if ( $enable ) {
 			$result = $this->gate->enable();
 			if ( is_wp_error( $result ) ) {
-				return array( 'sg_error' => $result->get_error_code() );
+				return array( 'axle_sg_error' => $result->get_error_code() );
 			}
 		} else {
 			$this->gate->disable();
@@ -478,18 +483,18 @@ final class GateTab implements Service {
 
 		if ( $enable && ! $was_on ) {
 			return array(
-				'sg_message' => 'gate_on',
-				'sg_undo'    => 'gate_off',
+				'axle_sg_message' => 'gate_on',
+				'axle_sg_undo'    => 'gate_off',
 			);
 		}
 
 		if ( ! $enable && $was_on ) {
 			return array(
-				'sg_message' => 'gate_off',
-				'sg_undo'    => 'gate_on',
+				'axle_sg_message' => 'gate_off',
+				'axle_sg_undo'    => 'gate_on',
 			);
 		}
 
-		return array( 'sg_message' => '' !== $changed ? $changed : 'gate_saved' );
+		return array( 'axle_sg_message' => '' !== $changed ? $changed : 'gate_saved' );
 	}
 }

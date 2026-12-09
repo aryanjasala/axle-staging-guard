@@ -153,7 +153,7 @@ final class SiteHealth implements Service {
 	 * @return array Site Health result.
 	 */
 	public function run_test_mode(): array {
-		$action = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG . '#asg-test-mode' ) ), esc_html__( 'Open test mode', 'axle-staging-guard' ) );
+		$action = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG . '#axle-sg-test-mode' ) ), esc_html__( 'Open test mode', 'axle-staging-guard' ) );
 		$live   = $this->test_mode->live_items();
 
 		if ( $live ) {
