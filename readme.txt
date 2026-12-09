@@ -39,7 +39,7 @@ Axle Staging Guard prevents all five, on every copy that is not the live site.
 * Adds the environment to every browser tab title, for example "[Staging] Posts", so the right tab is easy to find.
 * Puts a password in front of the copy. Visitors who are not logged in see a small password screen instead of the site. It is off until you turn it on, and the screen is never cached or indexed. Logged-in users, IP addresses and paths you list (a health check, a webhook) skip it, and wrong passwords lock an address out for a while.
 * Makes share links for the gate: one named link per person ("For Priya at the client"), valid for 1 to 30 days, with the time it was last used in the list. Revoke a link and that person is out on their next page view. No account needed.
-* Lists every scheduled task (WP-Cron) with its owner and next run, and holds the ones you tick on staging, such as a weekly newsletter export or a subscription renewal. Tasks that look risky are ticked for you, but nothing is held until you save. A held task is listed with when it was due, never dropped silently, and you can run it once by hand. WordPress's own clean-up and privacy tasks cannot be held.
+* Lists every scheduled task (WP-Cron and Action Scheduler) with its owner and next run, and holds the ones you tick on staging, such as a weekly newsletter export, a subscription renewal or a webhook delivery. Tasks that look risky are ticked for you, but nothing is held until you save. A held task is listed with when it was due, never dropped silently, and you can run it once by hand. WordPress's own clean-up and privacy tasks cannot be held.
 * Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed, and each item has an Undo. Only that one setting changes: no plugin is activated or deactivated. After the switch the copy reads the mode back the way the plugin reads it, and says so plainly when a plugin is still live.
 * Catches test mode that came back to the live site. When a copy's database is pushed to live (a host's "push to live", WP Staging Pro, WP Migrate), the values the copy switched come with it. Tools > Staging Guard and Site Health on the live site name them, and one click puts the live values back, with Undo.
 * Adds Site Health checks that warn when email from a staging copy could still reach real people, when staging copies of the live site would not be detected, when a staging copy is open to anyone, and when tasks that look risky still run.
@@ -53,7 +53,7 @@ Part of [Axle](https://axlewp.com/) by AryanX, a family of free plugins for runn
 
 = How it knows which copy is live =
 
-1. If `WP_ENVIRONMENT_TYPE` is set in wp-config.php or in the server environment, it uses that. This is the WordPress standard, and many hosts set it for you.
+1. If `WP_ENVIRONMENT_TYPE` is set in wp-config.php or in the server environment, it uses that. This is the WordPress standard, and many hosts set it for you. One exception: when it says production but the production lock (below) names another domain, the copy is staging. A host's "clone site" copies wp-config.php too, so "production" can arrive on a copy.
 2. Otherwise, use the **production lock**: on the live site, go to Tools > Staging Guard and click "This is the live site". From then on, any copy of the database running on a different domain is treated as staging, with no wp-config.php change.
 
 The lock stores a hash of the live domain instead of the domain itself. Migration tools that search and replace the domain name in the database leave the hash alone, so the lock survives the copy to staging.
@@ -128,7 +128,7 @@ Add it under Tools > Staging Guard > "Calls to other services" > Allowed hosts, 
 
 = Who sees the password screen, and who skips it? =
 
-Visitors who are not logged in. Logged-in users, the IP addresses and ranges you list, and the paths you list skip it. The login screen, WP-Cron and robots.txt always stay open. REST API requests need a logged-in user, for example with an application password. The gate covers the front end, feeds, posting a comment and the REST API. It does not cover admin-ajax.php, admin-post.php or xmlrpc.php. It never runs on the live site.
+Visitors who are not logged in. Logged-in users, the IP addresses and ranges you list, and the paths you list skip it. The login screen, WP-Cron and robots.txt always stay open. REST API requests need a logged-in user, for example with an application password. The gate covers the front end, feeds, posting a comment, the REST API and admin-ajax.php. It does not cover admin-post.php or xmlrpc.php. It never runs on the live site. An open path never opens a search, a feed or another post asked for in its query string, and `/` alone opens only the home page.
 
 = How does a share link work? =
 
@@ -164,9 +164,17 @@ Yes. The tick list lives in the database, so a new copy of the live database bri
 
 Requests that one Axle plugin makes to its own site (Smoke Test, Runtime Doctor, Wayback) carry a signed header that lets them through the gate and nothing else. Outside monitors still need an IP address or path you list.
 
+= Does it hold WooCommerce subscription renewals and webhooks? =
+
+Yes. Renewals, webhook deliveries, AutomateWoo workflows and many mailers run through Action Scheduler, not WP-Cron. Their hooks are listed on Tools > Staging Guard > Scheduled tasks with how many actions are waiting. A held one is left out when Action Scheduler picks its next batch, so its actions stay pending and never start, and the rest of the queue runs as usual. Nothing in Action Scheduler's tables is changed. It needs Action Scheduler 3.4 or later.
+
+= Is the gate behind Cloudflare or a load balancer locked for everyone after a few wrong passwords? =
+
+Not once you list the proxy. Without it every visitor arrives from the proxy's address. Add its addresses or ranges to `AXLE_STAGING_GUARD_TRUSTED_PROXIES` in wp-config.php (or the `axle_staging_guard_trusted_proxies` filter), and the gate reads each visitor's own address from `X-Forwarded-For`, for the lockout and the allowed addresses alike.
+
 = Does a held scheduled task run later? =
 
-No. A held task stays on the schedule but is never started on that copy, and it is listed with when it was due. Site Health may report it as late, which is expected. Run it once by hand from Tools > Staging Guard > Scheduled tasks or with `wp axle-staging-guard hold run`. Tasks that WordPress needs to stay healthy cannot be held.
+No. A held task stays on the schedule but is never started on that copy, and it is listed with when it was due. `wp cron event run` leaves it on the schedule too. Site Health may report it as late, which is expected. Run it once by hand from Tools > Staging Guard > Scheduled tasks or with `wp axle-staging-guard hold run`. Tasks that WordPress needs to stay healthy cannot be held.
 
 = Does the gate keep personal data? =
 

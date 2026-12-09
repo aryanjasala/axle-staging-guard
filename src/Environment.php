@@ -62,23 +62,21 @@ final class Environment {
 			return $this->detected;
 		}
 
-		$from_env = getenv( 'WP_ENVIRONMENT_TYPE' );
+		$saved = $this->from_settings();
 
-		if ( defined( 'WP_ENVIRONMENT_TYPE' ) || ( false !== $from_env && '' !== $from_env ) ) {
+		if ( $this->has_constant() ) {
 			$environment = array(
 				'type'   => wp_get_environment_type(),
 				'source' => 'constant',
 			);
-		} elseif ( $this->production_hosts() ) {
-			$environment = array(
-				'type'   => array_intersect( $this->domain_variants( $this->domain() ), $this->production_hosts() ) ? 'production' : 'staging',
-				'source' => 'hosts',
-			);
-		} elseif ( $this->is_locked() ) {
-			$environment = array(
-				'type'   => $this->is_production_domain() ? 'production' : 'staging',
-				'source' => 'lock',
-			);
+
+			// A host's "clone site" or a full backup restored elsewhere copies wp-config.php too, so its
+			// "production" proves nothing. The production hosts and the lock name the live domain itself.
+			if ( 'production' === $environment['type'] && null !== $saved && 'staging' === $saved['type'] && ! $this->production_constant_wins() ) {
+				$environment = $saved;
+			}
+		} elseif ( null !== $saved ) {
+			$environment = $saved;
 		} else {
 			$environment = array(
 				'type'   => 'production',
@@ -99,6 +97,69 @@ final class Environment {
 		$this->detected = apply_filters( 'axle_staging_guard_environment', $environment );
 
 		return $this->detected;
+	}
+
+	/**
+	 * Whether WP_ENVIRONMENT_TYPE is set, as a constant or in the server environment.
+	 *
+	 * @return bool
+	 */
+	private function has_constant(): bool {
+		$from_env = getenv( 'WP_ENVIRONMENT_TYPE' );
+
+		return defined( 'WP_ENVIRONMENT_TYPE' ) || ( false !== $from_env && '' !== $from_env );
+	}
+
+	/**
+	 * Whether WP_ENVIRONMENT_TYPE is set and says production.
+	 *
+	 * @return bool
+	 */
+	public function production_constant(): bool {
+		return $this->has_constant() && 'production' === wp_get_environment_type();
+	}
+
+	/**
+	 * What the production hosts or the lock say about this domain.
+	 *
+	 * @return array{type: string, source: string}|null Null when neither is set.
+	 */
+	private function from_settings(): ?array {
+		if ( $this->production_hosts() ) {
+			return array(
+				'type'   => array_intersect( $this->domain_variants( $this->domain() ), $this->production_hosts() ) ? 'production' : 'staging',
+				'source' => 'hosts',
+			);
+		}
+
+		if ( $this->is_locked() ) {
+			return array(
+				'type'   => $this->is_production_domain() ? 'production' : 'staging',
+				'source' => 'lock',
+			);
+		}
+
+		return null;
+	}
+
+	/**
+	 * Whether WP_ENVIRONMENT_TYPE set to production wins over the production hosts and the lock.
+	 *
+	 * @return bool
+	 */
+	private function production_constant_wins(): bool {
+		/**
+		 * Filters whether WP_ENVIRONMENT_TYPE set to production wins over
+		 * AXLE_STAGING_GUARD_PRODUCTION_HOSTS and the production lock.
+		 *
+		 * By default it does not: a copy made with the live site's
+		 * wp-config.php says production too, while the hosts and the lock name
+		 * the live domain. Return true only when every copy sets its own
+		 * WP_ENVIRONMENT_TYPE.
+		 *
+		 * @param bool $wins Default false.
+		 */
+		return (bool) apply_filters( 'axle_staging_guard_production_constant_wins', false );
 	}
 
 	/**
@@ -313,11 +374,26 @@ final class Environment {
 	}
 
 	/**
-	 * One sentence explaining how the environment was detected.
+	 * One or two sentences explaining how the environment was detected.
 	 *
 	 * @return string
 	 */
 	public function explain(): string {
+		$why = $this->explain_source();
+
+		if ( 'staging' === $this->type() && in_array( $this->source(), array( 'hosts', 'lock' ), true ) && $this->production_constant() ) {
+			return __( 'WP_ENVIRONMENT_TYPE says production, but that setting comes along when wp-config.php is copied.', 'axle-staging-guard' ) . ' ' . $why;
+		}
+
+		return $why;
+	}
+
+	/**
+	 * One sentence on the source of the answer.
+	 *
+	 * @return string
+	 */
+	private function explain_source(): string {
 		switch ( $this->source() ) {
 			case 'constant':
 				return __( 'Set by WP_ENVIRONMENT_TYPE in wp-config.php or the server environment.', 'axle-staging-guard' );

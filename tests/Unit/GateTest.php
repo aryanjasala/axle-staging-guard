@@ -302,4 +302,121 @@ final class GateTest extends TestCase {
 		$this->assertSame( array(), \AryanX\Axle\StagingGuard\Admin\AxleUi::loopback_headers( 'https://elsewhere.example.org/' ), 'Headers are never sent to another host.' );
 		unset( $_SERVER['HTTP_X_AXLE_LOOPBACK'] );
 	}
+	/**
+	 * Core's sanitize_text_field(), enough of it to show what it does to a password.
+	 */
+	private function sanitize_like_core(): void {
+		Functions\when( 'sanitize_text_field' )->alias(
+			static function ( $text ) {
+				$text = strip_tags( (string) $text );
+				$text = (string) preg_replace( '/%[a-f0-9]{2}/i', '', $text );
+
+				return trim( (string) preg_replace( '/[\r\n\t ]+/', ' ', $text ) );
+			}
+		);
+	}
+
+	public function test_the_password_is_hashed_as_typed(): void {
+		$this->sanitize_like_core();
+		$gate = $this->gate();
+
+		// Twelve characters: a text field would strip the tag and keep five, and refuse it as too short.
+		$this->assertTrue( $gate->set_password( 'pass<word>12' ) );
+		$this->assertSame( 'hash:pass<word>12', $this->options[ Settings::OPTION ]['gate_hash'] );
+		$this->assertTrue( $gate->check_password( 'pass<word>12' ) );
+		$this->assertFalse( $gate->check_password( 'pass12' ), 'What sanitizing would have left is a different password.' );
+
+		$gate->set_password( 'open%20sesame  now' );
+		$this->assertTrue( $gate->check_password( 'open%20sesame  now' ) );
+		$this->assertFalse( $gate->check_password( 'opensesame now' ), 'Two passwords never become the same one.' );
+	}
+
+	public function test_a_password_saved_before_still_works_the_way_it_was_saved(): void {
+		$this->sanitize_like_core();
+		// Saved by 2.2 from "open  sesame", which it stored as "open sesame".
+		$gate = $this->with_password();
+
+		$this->assertTrue( $gate->check_password( 'open  sesame' ) );
+		$this->assertTrue( $gate->check_password( 'open sesame' ) );
+		$this->assertFalse( $gate->check_password( 'open' ) );
+		$this->assertFalse( $gate->check_password( '' ) );
+	}
+
+	public function test_behind_a_trusted_proxy_the_visitor_s_own_address_counts(): void {
+		$_SERVER['REMOTE_ADDR']          = '10.0.0.5';
+		$_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.20, 203.0.113.9, 10.0.0.7';
+		$gate                            = $this->with_password();
+
+		$this->assertSame( '10.0.0.5', $gate->client_ip(), 'Without trusted proxies the header is ignored.' );
+
+		Filters\expectApplied( 'axle_staging_guard_trusted_proxies' )->andReturn( array( '10.0.0.0/8' ) );
+		// The first address from the right that is not a proxy: the visitor cannot choose it by sending the header themselves.
+		$this->assertSame( '203.0.113.9', $gate->client_ip() );
+
+		unset( $_SERVER['HTTP_X_FORWARDED_FOR'] );
+	}
+
+	public function test_a_forwarded_header_from_an_untrusted_address_is_ignored(): void {
+		$_SERVER['REMOTE_ADDR']          = '203.0.113.50';
+		$_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.9';
+		Filters\expectApplied( 'axle_staging_guard_trusted_proxies' )->andReturn( array( '10.0.0.0/8' ) );
+
+		$this->assertSame( '203.0.113.50', $this->with_password()->client_ip() );
+
+		unset( $_SERVER['HTTP_X_FORWARDED_FOR'] );
+	}
+
+	public function test_visitors_behind_one_proxy_are_locked_out_one_by_one(): void {
+		Filters\expectApplied( 'axle_staging_guard_trusted_proxies' )->andReturn( array( '10.0.0.5' ) );
+		$_SERVER['REMOTE_ADDR'] = '10.0.0.5';
+		$gate                   = $this->with_password();
+
+		$_SERVER['HTTP_X_FORWARDED_FOR'] = '203.0.113.9';
+		$guesser                         = $gate->client_ip();
+		for ( $i = 0; $i < $gate->max_attempts(); $i++ ) {
+			$gate->record_failure( $guesser );
+		}
+
+		$_SERVER['HTTP_X_FORWARDED_FOR'] = '198.51.100.20';
+		$this->assertGreaterThan( 0, $gate->locked_for( $guesser ) );
+		$this->assertSame( 0, $gate->locked_for( $gate->client_ip() ), 'Someone else behind the same proxy can still try.' );
+
+		unset( $_SERVER['HTTP_X_FORWARDED_FOR'] );
+	}
+
+	public function test_ipv6_wrong_passwords_count_for_the_whole_64_block(): void {
+		$gate = $this->with_password();
+
+		for ( $i = 1; $i <= $gate->max_attempts(); $i++ ) {
+			// A new address in the same /64 for every try.
+			$gate->record_failure( '2001:db8:1:2::' . dechex( $i ) );
+		}
+
+		$this->assertGreaterThan( 0, $gate->locked_for( '2001:db8:1:2::ffff' ) );
+		$this->assertSame( 0, $gate->locked_for( '2001:db8:1:3::1' ), 'The next /64 is someone else.' );
+	}
+
+	public function test_an_open_path_does_not_open_other_content_through_the_query(): void {
+		$gate = $this->with_password( array( 'gate_paths' => array( '/', '/pricing' ) ) );
+
+		$this->assertSame( 'path', $gate->allowed_by( '/' ) );
+		$this->assertSame( 'path', $gate->allowed_by( '/', array( 'utm_source', 'paged' ) ), 'Tracking and page numbers change nothing.' );
+		$this->assertSame( 'path', $gate->allowed_by( '/pricing' ) );
+
+		foreach ( array( 'p', 'page_id', 's', 'feed', 'pagename', 'post_type', 'author', 'cat' ) as $var ) {
+			$this->assertSame( '', $gate->allowed_by( '/', array( $var ) ), $var . ' asks WordPress for other content.' );
+			$this->assertSame( '', $gate->allowed_by( '/pricing', array( $var ) ), $var . ' asks WordPress for other content.' );
+		}
+
+		// The built-in paths stay open whatever the query, as before.
+		$this->assertSame( 'path', $gate->allowed_by( '/wp-login.php', array( 'action', 'redirect_to' ) ) );
+	}
+
+	public function test_paths_that_open_the_whole_site_are_refused(): void {
+		$refused = array();
+		$paths   = Access::parse_paths( "/health\n/*\n*\n/**\n/\n/webhooks/*", $refused );
+
+		$this->assertSame( array( '/health', '/', '/webhooks/*' ), $paths );
+		$this->assertSame( array( '/*', '/**' ), $refused );
+	}
 }

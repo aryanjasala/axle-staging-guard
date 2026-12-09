@@ -159,6 +159,24 @@ final class MailGuardTest extends TestCase {
 		$this->assertSame( Log::POST_TYPE, $this->logged[0]['post_type'] );
 	}
 
+	public function test_block_mode_leaves_nobody_to_send_to_if_a_later_sender_ignores_the_stop(): void {
+		$guard = $this->guard( array( 'mail_mode' => 'block' ) );
+
+		$atts = $guard->filter_mail(
+			array(
+				'to'      => array( 'customer@example.com', 'Other <other@example.com>' ),
+				'subject' => 'Your order',
+				'headers' => array( 'From: Shop <shop@example.com>', 'Cc: boss@example.com', 'Bcc: audit@example.com' ),
+			)
+		);
+
+		// A later pre_wp_mail sender or a phpmailer_init transport that ignores the stop still finds no recipient.
+		$this->assertSame( array(), $atts['to'] );
+		$this->assertSame( array( 'From: Shop <shop@example.com>' ), $atts['headers'] );
+		$this->assertTrue( $guard->short_circuit( null, $atts ) );
+		$this->assertSame( 'customer@example.com, Other <other@example.com>, boss@example.com, audit@example.com', $this->last_entry()['_axle_staging_guard_to'], 'The log still names who it was for.' );
+	}
+
 	public function test_block_mode_still_delivers_to_allowlisted_recipients(): void {
 		$guard = $this->guard(
 			array(

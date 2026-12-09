@@ -142,6 +142,29 @@ final class Access {
 	}
 
 	/**
+	 * The part of an address the lockout counts: an IPv4 address as it is, an IPv6 address by its first bits.
+	 *
+	 * @param string $ip   IP address.
+	 * @param int    $bits Leading bits of an IPv6 address that count.
+	 * @return string The address, or the IPv6 block as "<address>/<bits>".
+	 */
+	public static function lockout_block( string $ip, int $bits = 64 ): string {
+		$packed = @inet_pton( $ip ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- An invalid address returns false, which is handled below.
+		if ( false === $packed || 16 !== strlen( $packed ) ) {
+			return $ip;
+		}
+
+		$bits  = max( 0, min( 128, $bits ) );
+		$bytes = intdiv( $bits, 8 );
+		$block = substr( $packed, 0, $bytes );
+		if ( $bits % 8 ) {
+			$block .= chr( ord( $packed[ $bytes ] ) & ( ( 0xFF << ( 8 - $bits % 8 ) ) & 0xFF ) );
+		}
+
+		return (string) inet_ntop( str_pad( $block, 16, "\0" ) ) . '/' . $bits;
+	}
+
+	/**
 	 * Whether two packed addresses share their first bits.
 	 *
 	 * @param string $a    Packed address.
@@ -204,11 +227,17 @@ final class Access {
 	/**
 	 * Cleans a submitted list of request paths, one per line or comma.
 	 *
-	 * @param string $raw Submitted text.
+	 * A pattern that matches every path, such as `/*`, is left out and named
+	 * in $refused: it would open the whole site, which is the gate turned off.
+	 *
+	 * @param string   $raw     Submitted text.
+	 * @param string[] $refused Set to the patterns left out because they open every path.
+	 * @param-out string[] $refused
 	 * @return string[] Paths that start with a slash. A `*` at any place matches any characters.
 	 */
-	public static function parse_paths( string $raw ): array {
-		$paths = array();
+	public static function parse_paths( string $raw, ?array &$refused = null ): array {
+		$paths   = array();
+		$refused = array();
 
 		foreach ( (array) preg_split( '/[\s,]+/', trim( $raw ) ) as $path ) {
 			$path = trim( (string) $path );
@@ -222,8 +251,16 @@ final class Access {
 				continue;
 			}
 
-			$paths[] = '/' === $path[0] ? $path : '/' . $path;
+			$path = '/' === $path[0] ? $path : '/' . $path;
+			if ( false !== strpos( $path, '*' ) && '' === trim( $path, '/*' ) ) {
+				$refused[] = $path;
+				continue;
+			}
+
+			$paths[] = $path;
 		}
+
+		$refused = array_values( array_unique( $refused ) );
 
 		return array_values( array_unique( $paths ) );
 	}

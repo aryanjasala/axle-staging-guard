@@ -145,4 +145,66 @@ final class EnvironmentTest extends TestCase {
 		$this->assertSame( 'development', $this->environment( Environment::hash( 'live.example.com' ) )->publish_type( 'development' ) );
 		$this->assertSame( 'staging', $this->environment( Environment::hash( 'www.example.com' ) )->publish_type( 'staging' ) );
 	}
+	public function test_a_copied_production_constant_does_not_beat_the_lock(): void {
+		// wp-config.php from the live site, copied with it: WP_ENVIRONMENT_TYPE says production.
+		putenv( 'WP_ENVIRONMENT_TYPE=production' );
+
+		try {
+			$environment = $this->environment( Environment::hash( 'live.example.com' ) );
+
+			$this->assertSame( 'staging', $environment->type(), 'The lock knows the live domain, and this is not it.' );
+			$this->assertSame( 'lock', $environment->source() );
+			$this->assertTrue( $environment->is_guarded() );
+			$this->assertTrue( $environment->production_constant() );
+			$this->assertStringContainsString( 'WP_ENVIRONMENT_TYPE', $environment->explain() );
+
+			$this->assertSame( 'production', $this->environment( Environment::hash( 'www.example.com' ) )->type(), 'On the live domain the constant and the lock agree.' );
+			$this->assertSame( 'constant', $this->environment( Environment::hash( 'www.example.com' ) )->source() );
+			$this->assertSame( 'constant', $this->environment()->source(), 'With no lock, the constant decides.' );
+		} finally {
+			putenv( 'WP_ENVIRONMENT_TYPE' );
+		}
+	}
+
+	public function test_a_copied_production_constant_does_not_beat_the_production_hosts(): void {
+		putenv( 'WP_ENVIRONMENT_TYPE=production' );
+		Filters\expectApplied( 'axle_staging_guard_production_hosts' )->andReturn( array( 'shop.example.com' ) );
+
+		try {
+			$environment = $this->environment();
+
+			$this->assertSame( 'staging', $environment->type() );
+			$this->assertSame( 'hosts', $environment->source() );
+		} finally {
+			putenv( 'WP_ENVIRONMENT_TYPE' );
+		}
+	}
+
+	public function test_a_constant_that_names_a_copy_still_wins(): void {
+		putenv( 'WP_ENVIRONMENT_TYPE=development' );
+		Functions\when( 'wp_get_environment_type' )->justReturn( 'development' );
+
+		try {
+			$environment = $this->environment( Environment::hash( 'www.example.com' ) );
+
+			$this->assertSame( 'development', $environment->type() );
+			$this->assertSame( 'constant', $environment->source() );
+		} finally {
+			putenv( 'WP_ENVIRONMENT_TYPE' );
+		}
+	}
+
+	public function test_a_filter_can_let_the_production_constant_win(): void {
+		putenv( 'WP_ENVIRONMENT_TYPE=production' );
+		Filters\expectApplied( 'axle_staging_guard_production_constant_wins' )->andReturn( true );
+
+		try {
+			$environment = $this->environment( Environment::hash( 'live.example.com' ) );
+
+			$this->assertSame( 'production', $environment->type() );
+			$this->assertSame( 'constant', $environment->source() );
+		} finally {
+			putenv( 'WP_ENVIRONMENT_TYPE' );
+		}
+	}
 }

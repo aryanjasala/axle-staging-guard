@@ -13,6 +13,7 @@ defined( 'AXLE_STAGING_GUARD_KEEP_BODIES' ) || define( 'AXLE_STAGING_GUARD_KEEP_
 defined( 'AXLE_STAGING_GUARD_NOINDEX' ) || define( 'AXLE_STAGING_GUARD_NOINDEX', true );
 defined( 'AXLE_STAGING_GUARD_LOG_DAYS' ) || define( 'AXLE_STAGING_GUARD_LOG_DAYS', 7 );
 defined( 'AXLE_STAGING_GUARD_PRODUCTION_HOSTS' ) || define( 'AXLE_STAGING_GUARD_PRODUCTION_HOSTS', '' );
+defined( 'AXLE_STAGING_GUARD_TRUSTED_PROXIES' ) || define( 'AXLE_STAGING_GUARD_TRUSTED_PROXIES', '' );
 
 // Core constant set in wp-settings.php, which the WordPress stubs do not declare.
 defined( 'WPINC' ) || define( 'WPINC', 'wp-includes' );

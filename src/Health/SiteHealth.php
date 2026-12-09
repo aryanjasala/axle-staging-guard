@@ -312,6 +312,10 @@ final class SiteHealth implements Service {
 			return $this->result( 'recommended', __( 'Staging copies of this site will not be detected', 'axle-staging-guard' ), __( 'Nothing marks this site as the live one, so a copy of it on staging would also count as production and send real email. Set the production lock, or set WP_ENVIRONMENT_TYPE on each environment.', 'axle-staging-guard' ), $action );
 		}
 
+		if ( 'constant' === $this->environment->source() && ! $this->environment->is_locked() && ! $this->environment->production_hosts() ) {
+			return $this->result( 'recommended', __( 'A copy made with wp-config.php would count as the live site', 'axle-staging-guard' ), __( 'WP_ENVIRONMENT_TYPE says production here. A host\'s "clone site" and a backup restored on another server copy wp-config.php too, so such a copy would also say production and send real email. Set the production lock as well: a copy on another domain then counts as staging, whatever its wp-config.php says.', 'axle-staging-guard' ), $action );
+		}
+
 		return $this->result( 'good', __( 'Staging copies of this site will be guarded', 'axle-staging-guard' ), $this->environment->explain(), $action );
 	}
 

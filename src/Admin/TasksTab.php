@@ -73,17 +73,17 @@ final class TasksTab implements Service {
 			array(
 				'id'      => 'tasks-overview',
 				'title'   => __( 'Scheduled tasks', 'axle-staging-guard' ),
-				'content' => '<p>' . esc_html__( 'WordPress and its plugins run tasks on a schedule, such as sending a newsletter or syncing with another service. A copy of the live site runs them too, with the live site\'s keys. Tick a task to hold it on this copy: it does not run, and it is listed instead.', 'axle-staging-guard' ) . '</p>',
+				'content' => '<p>' . esc_html__( 'WordPress and its plugins run tasks on a schedule, such as sending a newsletter or syncing with another service. A copy of the live site runs them too, with the live site\'s keys. Tick a task to hold it on this copy: it does not run, and it is listed instead.', 'axle-staging-guard' ) . '</p><p>' . esc_html__( 'Tasks in Action Scheduler, the queue WooCommerce and many plugins use for subscription renewals, webhook deliveries and email, are listed too. A held one stays pending and is never started.', 'axle-staging-guard' ) . '</p>',
 			),
 			array(
 				'id'      => 'tasks-suggested',
 				'title'   => __( 'Suggestions', 'axle-staging-guard' ),
-				'content' => '<p>' . esc_html__( 'Tasks whose names suggest they reach the outside world, such as newsletter, export, sync, feed, renewal or subscription payment, are ticked for you. Nothing is held until you save. WordPress\'s own clean-up, privacy and recovery tasks can never be held.', 'axle-staging-guard' ) . '</p>',
+				'content' => '<p>' . esc_html__( 'Tasks whose names suggest they reach the outside world, such as newsletter, export, sync, feed, renewal, subscription payment or webhook, are ticked for you. Nothing is held until you save. WordPress\'s own clean-up, privacy and recovery tasks, and Action Scheduler\'s own runner, can never be held.', 'axle-staging-guard' ) . '</p>',
 			),
 			array(
 				'id'      => 'tasks-run',
 				'title'   => __( 'Running a held task', 'axle-staging-guard' ),
-				'content' => '<p>' . esc_html__( 'Run once starts the task now and puts it back on its schedule. Use it when you want to test the task on this copy. A held task that was due while the copy ran stays listed below, with when it was due.', 'axle-staging-guard' ) . '</p>',
+				'content' => '<p>' . esc_html__( 'Run once starts the task now and puts it back on its schedule. For an Action Scheduler task it runs the soonest pending action. Use it when you want to test the task on this copy. A held task that was due while the copy ran stays listed below, with when it was due.', 'axle-staging-guard' ) . '</p>',
 			),
 		);
 	}
@@ -246,7 +246,11 @@ final class TasksTab implements Service {
 								$is_held   = in_array( $hook, $held, true );
 								$ticked    = $tasks->is_ticked( $hook );
 								$schedules = wp_get_schedules();
-								$repeats   = '' === $row['schedule'] ? __( 'Once', 'axle-staging-guard' ) : (string) ( $schedules[ $row['schedule'] ]['display'] ?? $row['schedule'] );
+								if ( $row['queue'] && ! $row['count'] ) {
+									$repeats = __( 'Action Scheduler', 'axle-staging-guard' );
+								} else {
+									$repeats = '' === $row['schedule'] ? __( 'Once', 'axle-staging-guard' ) : (string) ( $schedules[ $row['schedule'] ]['display'] ?? $row['schedule'] );
+								}
 								?>
 								<tr class="axle-sg-task-row" data-hook="<?php echo esc_attr( $hook ); ?>">
 									<td>
@@ -273,6 +277,19 @@ final class TasksTab implements Service {
 														/* translators: %d: number of scheduled runs. */
 														_n( '%d scheduled run', '%d scheduled runs', $row['count'], 'axle-staging-guard' ),
 														$row['count']
+													)
+												);
+												?>
+											</small>
+										<?php endif; ?>
+										<?php if ( $row['queue'] ) : ?>
+											<br><small>
+												<?php
+												echo esc_html(
+													sprintf(
+														/* translators: %s: number of actions waiting in Action Scheduler. */
+														_n( '%s pending in Action Scheduler', '%s pending in Action Scheduler', $row['queue'], 'axle-staging-guard' ),
+														number_format_i18n( $row['queue'] )
 													)
 												);
 												?>

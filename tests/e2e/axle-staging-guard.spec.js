@@ -180,7 +180,10 @@ test.describe( 'Axle Staging Guard', () => {
 		copiedToStaging();
 		await page.goto( PAGE );
 
+		// Removing the lock on a copy turns every guard off, so it asks first.
 		await page.getByRole( 'button', { name: 'Remove production lock' } ).click();
+		await expect( page.locator( '#axle-sg-unlock' ) ).toContainText( 'Every guard on this copy turns off' );
+		await page.getByRole( 'button', { name: 'Remove the lock' } ).click();
 		await expect( page.locator( '.axle-status .axle-badge' ) ).toHaveText( 'Production' );
 
 		await page.getByRole( 'button', { name: /This is the live site: lock to localhost:\d+/ } ).click();
