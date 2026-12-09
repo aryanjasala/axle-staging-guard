@@ -8,6 +8,7 @@
 namespace AryanX\Axle\StagingGuard\Cli;
 
 use AryanX\Axle\StagingGuard\Environment;
+use AryanX\Axle\StagingGuard\Live\PushCheck;
 use AryanX\Axle\StagingGuard\TestMode\Adapters;
 use AryanX\Axle\StagingGuard\TestMode\Recipe;
 
@@ -33,14 +34,23 @@ final class TestModeCommand {
 	private Environment $environment;
 
 	/**
+	 * Catches a staging database pushed to the live site.
+	 *
+	 * @var PushCheck
+	 */
+	private PushCheck $push;
+
+	/**
 	 * Sets up the command.
 	 *
 	 * @param Recipe      $recipe      The recipe.
 	 * @param Environment $environment Environment detection.
+	 * @param PushCheck   $push        Catches a staging database pushed to the live site.
 	 */
-	public function __construct( Recipe $recipe, Environment $environment ) {
+	public function __construct( Recipe $recipe, Environment $environment, PushCheck $push ) {
 		$this->recipe      = $recipe;
 		$this->environment = $environment;
+		$this->push        = $push;
 	}
 
 	/**
@@ -134,10 +144,12 @@ final class TestModeCommand {
 	}
 
 	/**
-	 * On the live site, puts back the live values of test-mode settings a copy left here.
+	 * On the live site, puts back the live values of settings a copy left here.
 	 *
-	 * A copy's database pushed back to live brings the values the copy switched.
-	 * Each goes back to what it was before the copy switched it. Refused on a copy.
+	 * A copy's database pushed back to live brings the values the copy switched:
+	 * test mode, "Discourage search engines", the password gate and the held
+	 * tasks. Each goes back to what the live site had before the copy was made.
+	 * A value whose live setting is not known is named, not changed. Refused on a copy.
 	 *
 	 * @subcommand restore-live
 	 */
@@ -146,13 +158,16 @@ final class TestModeCommand {
 			\WP_CLI::error( 'This is a copy, not the live site. Use `undo <id>` here.' );
 		}
 
-		$result = $this->recipe->restore_live( false );
+		$result = $this->push->restore( false );
 
 		if ( $result['failed'] ) {
 			\WP_CLI::warning( 'Put back, but the plugin still reads test mode: ' . implode( ', ', $result['failed'] ) . '. Check its own settings.' );
 		}
+		if ( $result['left'] ) {
+			\WP_CLI::warning( 'Came from a copy, but the live value is not known, so change it by hand: ' . implode( ', ', $result['left'] ) . '.' );
+		}
 
-		\WP_CLI::success( $result['restored'] ? 'Live values are back: ' . implode( ', ', $result['restored'] ) . '.' : 'Nothing to put back. No test-mode value from a copy is on this site.' );
+		\WP_CLI::success( $result['restored'] ? 'Live values are back: ' . implode( ', ', $result['restored'] ) . '.' : 'Nothing to put back. No setting from a copy is on this site.' );
 	}
 
 	/**

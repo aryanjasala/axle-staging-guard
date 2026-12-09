@@ -119,6 +119,8 @@ final class Adapters {
 					),
 				),
 				'mode'       => array( self::class, 'wp_mail_smtp_mode' ),
+				// Test mode here means no email at all, which on the live site reads differently from a payment test mode.
+				'kind'       => 'mail',
 			),
 		);
 	}
@@ -138,7 +140,8 @@ final class Adapters {
 		 *
 		 * Optional: 'mode' => a callable that returns what the plugin itself uses now, test, live or missing
 		 * (default: the values in 'changes'), and 'hold' => array( 'gateways' => gateway id prefixes,
-		 * 'hosts' => live API hosts, 'note' => string ), used on a copy while the plugin cannot be put in test mode.
+		 * 'hosts' => live API hosts, 'note' => string ), used on a copy while the plugin cannot be put in test mode,
+		 * and 'kind' => 'mail' for a mail plugin whose test mode sends nothing (default 'payment').
 		 *
 		 * @param array $adapters Adapter id => definition.
 		 */
@@ -174,6 +177,7 @@ final class Adapters {
 				'note'       => (string) ( $adapter['note'] ?? '' ),
 				'capability' => (string) ( $adapter['capability'] ?? 'manage_options' ),
 				'changes'    => $changes,
+				'kind'       => 'mail' === ( $adapter['kind'] ?? '' ) ? 'mail' : 'payment',
 			);
 			if ( is_callable( $mode ) ) {
 				$clean[ $id ]['mode'] = $mode;

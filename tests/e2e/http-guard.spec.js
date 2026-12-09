@@ -294,7 +294,8 @@ test.describe( 'Outgoing requests', () => {
 			$http     = new AryanX\\Axle\\StagingGuard\\Http\\Guard( $settings, $env, new AryanX\\Axle\\StagingGuard\\Http\\Log( $mail_log ) );
 			$gate     = new AryanX\\Axle\\StagingGuard\\Gate\\Gate( $settings, $env, new AryanX\\Axle\\StagingGuard\\Gate\\Links( $settings ) );
 			$hold     = new AryanX\\Axle\\StagingGuard\\Cron\\Hold( $settings, new AryanX\\Axle\\StagingGuard\\Cron\\Tasks( $settings ), new AryanX\\Axle\\StagingGuard\\Cron\\Log( $mail_log ) );
-			$result   = ( new AryanX\\Axle\\StagingGuard\\Health\\SiteHealth( $settings, $env, $mail, $http, $gate, $hold, new AryanX\\Axle\\StagingGuard\\TestMode\\Recipe( $settings, $env ) ) )->run();
+			$recipe   = new AryanX\\Axle\\StagingGuard\\TestMode\\Recipe( $settings, $env );
+			$result   = ( new AryanX\\Axle\\StagingGuard\\Health\\SiteHealth( $settings, $env, $mail, $http, $gate, $hold, $recipe, new AryanX\\Axle\\StagingGuard\\Live\\PushCheck( $settings, $env, $recipe, $hold->tasks() ) ) )->run();
 			echo wp_json_encode( array( $result['status'], $result['label'] ) );
 		` );
 		expect( JSON.parse( environment ) ).toEqual( [ 'recommended', 'This staging copy can call any outside service' ] );

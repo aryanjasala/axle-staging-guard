@@ -48,6 +48,11 @@ final class Settings {
 		'cron_decided'    => array(),
 		// The test-mode recipe: ticked items and what the first request on this copy changed. See TestMode\Recipe.
 		'test_mode'       => array(),
+		// A staging database pushed to live (see Live\PushCheck): the copy's stamp, the live site's own values, what was found and Undo.
+		'copy_stamp'      => array(),
+		'live_values'     => array(),
+		'push'            => array(),
+		'push_undo'       => array(),
 	);
 
 	/**
@@ -69,7 +74,7 @@ final class Settings {
 	/**
 	 * All settings in effect: saved values, defaults, then wp-config.php constants.
 	 *
-	 * @return array{mail_mode: string, redirect_to: string, allowlist: string[], keep_bodies: bool, noindex: bool, http_mode: string, http_allowlist: string[], http_blocklist: string[], production_hash: string, log_version: int, gate_enabled: bool, gate_hash: string, gate_secret: string, gate_raw: bool, gate_ips: string[], gate_paths: string[], gate_links: array[], cron_held: string[], cron_decided: string[], test_mode: array}
+	 * @return array{mail_mode: string, redirect_to: string, allowlist: string[], keep_bodies: bool, noindex: bool, http_mode: string, http_allowlist: string[], http_blocklist: string[], production_hash: string, log_version: int, gate_enabled: bool, gate_hash: string, gate_secret: string, gate_raw: bool, gate_ips: string[], gate_paths: string[], gate_links: array[], cron_held: string[], cron_decided: string[], test_mode: array, copy_stamp: array, live_values: array, push: array, push_undo: array}
 	 */
 	public function all(): array {
 		$all = $this->saved();
