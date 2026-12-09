@@ -12,6 +12,7 @@ use AryanX\Axle\StagingGuard\Settings;
 use AryanX\Axle\StagingGuard\TestMode\Recipe;
 use AryanX\Axle\StagingGuard\Tests\Unit\Fixtures\PayPalPayments;
 use Brain\Monkey\Actions;
+use Brain\Monkey\Filters;
 use Brain\Monkey\Functions;
 
 final class LiveValuesTest extends TestCase {
@@ -105,6 +106,19 @@ final class LiveValuesTest extends TestCase {
 		$this->options[ Settings::OPTION ]['test_mode'] = $state;
 		$this->assertSame( 'axle_staging_guard_test_mode_nothing_to_undo', $live->undo_restore()->get_error_code(), 'An old Undo link cannot put test mode back on live.' );
 		$this->assertSame( 'no', $this->options[ self::STRIPE ]['testmode'] );
+	}
+
+	public function test_the_undo_window_has_a_filter(): void {
+		$this->push_a_switched_copy_to_live();
+		$live = $this->site( self::LIVE );
+		$live->restore_live();
+
+		$state                                          = $this->options[ Settings::OPTION ]['test_mode'];
+		$state['restored']['at']                        = time() - 2 * MINUTE_IN_SECONDS;
+		$this->options[ Settings::OPTION ]['test_mode'] = $state;
+		Filters\expectApplied( 'axle_staging_guard_live_values_undo_seconds' )->andReturn( MINUTE_IN_SECONDS );
+
+		$this->assertSame( 'axle_staging_guard_test_mode_nothing_to_undo', $live->undo_restore()->get_error_code() );
 	}
 
 	public function test_a_value_changed_by_hand_since_is_not_flagged_or_touched(): void {

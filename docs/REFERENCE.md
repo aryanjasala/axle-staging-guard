@@ -92,6 +92,7 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_test_mode_recipe_saved` | action | `( string[] $items, string[] $old )`. The ticked items changed |
 | `axle_staging_guard_test_mode_applied` | action | `( string $id, array $changes )`. A copy switched one item to test mode and the plugin reads test mode back. Each change has `option`, `path`, `had`, `old` and `new` |
 | `axle_staging_guard_test_mode_failed` | action | `( string $id, array $changes )`. A copy switched one item but the plugin itself still reads live. `$changes` is what was written; Undo puts it back |
+| `axle_staging_guard_live_values_undo_seconds` | filter | `( int $seconds )`. How long Undo can put test values back on the live site after "Put the live values back". Default 600 |
 | `axle_staging_guard_live_values_restored` | action | `( string[] $items, string[] $still )`. On the live site, a person put back the live values of test-mode settings a copy left there. `$still` lists items the plugin still reads as test mode |
 | `axle_staging_guard_test_mode_finished` | action | `( string[] $items )`. A copy finished switching its ticked items |
 | `axle_staging_guard_test_mode_undone` | action | `( string $id )`. A person put an item back to what it was |

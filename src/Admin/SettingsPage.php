@@ -968,7 +968,18 @@ final class SettingsPage implements Service {
 					<li><?php echo esc_html( $item['label'] ); ?></li>
 				<?php endforeach; ?>
 			</ul>
-			<p class="description"><?php esc_html_e( 'Each setting goes back to the value it had before the copy switched it. Nothing else changes, and you can undo it for ten minutes.', 'axle-staging-guard' ); ?></p>
+			<p class="description">
+				<?php
+				$minutes = max( 1, (int) round( $this->test_mode->restore_undo_seconds() / MINUTE_IN_SECONDS ) );
+				echo esc_html(
+					sprintf(
+						/* translators: %d: number of minutes. */
+						_n( 'Each setting goes back to the value it had before the copy switched it. Nothing else changes, and you can undo it for %d minute.', 'Each setting goes back to the value it had before the copy switched it. Nothing else changes, and you can undo it for %d minutes.', $minutes, 'axle-staging-guard' ),
+						$minutes
+					)
+				);
+				?>
+			</p>
 			<?php $this->render_button( 'restore_live', __( 'Put the live values back', 'axle-staging-guard' ) ); ?>
 		</section>
 		<?php

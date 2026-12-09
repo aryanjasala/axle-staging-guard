@@ -647,7 +647,7 @@ final class Recipe implements Service {
 	 * Live only. Each value goes back to what the copy recorded before its switch
 	 * (or is removed when it did not exist). The copy's record of the item is
 	 * set aside, so the next copy switches it again, and Undo can bring it back
-	 * for ten minutes.
+	 * for ten minutes (filterable).
 	 *
 	 * @param bool $only_allowed Whether to touch only the items the current user manages. False for WP-CLI.
 	 * @return array{restored: string[], failed: string[]} Items put back, and items the plugin still reads as test mode.
@@ -705,7 +705,21 @@ final class Recipe implements Service {
 	}
 
 	/**
-	 * Puts back the test values that the last restore_live() cleared, within ten minutes.
+	 * How long Undo can put test values back on the live site after "Put the live values back".
+	 *
+	 * @return int Seconds.
+	 */
+	public function restore_undo_seconds(): int {
+		/**
+		 * Filters how long Undo can put test values back on the live site after "Put the live values back".
+		 *
+		 * @param int $seconds Default 600, ten minutes.
+		 */
+		return max( 0, (int) apply_filters( 'axle_staging_guard_live_values_undo_seconds', self::RESTORE_UNDO_SECONDS ) );
+	}
+
+	/**
+	 * Puts back the test values that the last restore_live() cleared, within the Undo window.
 	 *
 	 * @param bool $only_allowed Whether the current user must manage every item. False for WP-CLI.
 	 * @return true|\WP_Error
@@ -714,7 +728,7 @@ final class Recipe implements Service {
 		$state    = $this->state();
 		$restored = $state['restored'];
 
-		if ( $this->environment->is_guarded() || empty( $restored['items'] ) || time() - (int) ( $restored['at'] ?? 0 ) > self::RESTORE_UNDO_SECONDS ) {
+		if ( $this->environment->is_guarded() || empty( $restored['items'] ) || time() - (int) ( $restored['at'] ?? 0 ) > $this->restore_undo_seconds() ) {
 			return new \WP_Error( 'axle_staging_guard_test_mode_nothing_to_undo', __( 'There is nothing to undo any more.', 'axle-staging-guard' ), array( 'status' => 409 ) );
 		}
 
