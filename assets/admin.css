@@ -104,7 +104,7 @@
 	min-width: 240px;
 }
 
-/* A task name stays whole in its column (the table scrolls on a phone) instead of breaking mid-word. */
+/* Task names are .axle-code: they wrap after an underscore, never mid-word (the table scrolls on a phone). */
 .axle-sg-hook {
 	overflow-wrap: break-word;
 }
