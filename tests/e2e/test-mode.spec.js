@@ -4,8 +4,11 @@ const PAGE = '/wp-admin/tools.php?page=axle-staging-guard';
 const OPTION = 'axle_staging_guard_settings';
 const STRIPE = 'woocommerce_stripe_settings';
 
+const PAYPAL = 'woocommerce-ppcp-data-common';
+const PAYPAL_LEGACY = 'woocommerce-ppcp-settings';
+
 const reset = () => {
-	wpEval( `delete_option( '${ OPTION }' ); delete_option( 'woocommerce_woocommerce_payments_settings' ); delete_option( 'wp_mail_smtp' ); update_option( '${ STRIPE }', array( 'enabled' => 'yes', 'testmode' => 'no', 'secret_key' => 'sk_live_keep_me', 'test_secret_key' => 'sk_test_x' ), false );` );
+	wpEval( `delete_option( '${ OPTION }' ); delete_option( 'woocommerce_woocommerce_payments_settings' ); delete_option( 'wp_mail_smtp' ); delete_option( '${ PAYPAL }' ); delete_option( '${ PAYPAL_LEGACY }' ); update_option( '${ STRIPE }', array( 'enabled' => 'yes', 'testmode' => 'no', 'secret_key' => 'sk_live_keep_me', 'test_secret_key' => 'sk_test_x' ), false );` );
 	// Administrators have no WooCommerce capability on a site without WooCommerce.
 	wpEval( `get_role( 'administrator' )->add_cap( 'manage_woocommerce' );` );
 };
@@ -13,11 +16,100 @@ const reset = () => {
 const copy = () => wpEval( `$s = (array) get_option( '${ OPTION }', array() ); $s['production_hash'] = AryanX\\Axle\\StagingGuard\\Environment::hash( 'live.example.com' ); update_option( '${ OPTION }', $s, false );` );
 const live = () => wpEval( `$s = (array) get_option( '${ OPTION }', array() ); $s['production_hash'] = AryanX\\Axle\\StagingGuard\\Environment::hash( wp_parse_url( home_url(), PHP_URL_HOST ) . ':' . wp_parse_url( home_url(), PHP_URL_PORT ) ); update_option( '${ OPTION }', $s, false );` );
 const mode = () => wpEval( `echo get_option( '${ STRIPE }' )['testmode'];` );
+// PayPal Payments 4.x upgraded from 3.x: the live account in its connection, and the 3.x settings it only migrates.
+const paypal4 = () =>
+	wpEval(
+		`update_option( '${ PAYPAL }', array( 'use_sandbox' => false, 'use_manual_connection' => false, 'is_send_only_country' => false, 'merchant_connected' => true, 'sandbox_merchant' => false, 'merchant_id' => 'LIVEMERCHANT123', 'merchant_email' => 'shop@example.com', 'merchant_country' => 'US', 'client_id' => 'live-client-id', 'client_secret' => 'live-secret', 'seller_type' => 'business', 'wc_installation_path' => 'direct' ) ); update_option( '${ PAYPAL_LEGACY }', array( 'sandbox_on' => false, 'client_id' => 'live-client-id', 'merchant_id' => 'LIVEMERCHANT123' ) );`
+	);
 
 test.describe( 'Test mode on every copy', () => {
 	test.beforeEach( reset );
 	test.afterAll( () => {
-		wpEval( `delete_option( '${ OPTION }' ); delete_option( '${ STRIPE }' ); delete_option( 'wp_mail_smtp' ); get_role( 'administrator' )->remove_cap( 'manage_woocommerce' );` );
+		wpEval( `delete_option( '${ OPTION }' ); delete_option( '${ STRIPE }' ); delete_option( 'wp_mail_smtp' ); delete_option( '${ PAYPAL }' ); delete_option( '${ PAYPAL_LEGACY }' ); get_role( 'administrator' )->remove_cap( 'manage_woocommerce' );` );
+	} );
+
+	test( 'PayPal Payments 4 with the live account: a copy holds PayPal off and never shows test mode', async ( { page } ) => {
+		paypal4();
+		live();
+		await page.goto( PAGE );
+		const card = page.locator( '#axle-sg-test-mode' );
+		await expect( card ).toContainText( 'sandbox account' );
+		await card.getByLabel( 'PayPal Payments' ).check();
+		await page.getByRole( 'button', { name: 'Save settings' } ).click();
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'Settings saved' );
+
+		copy();
+		await page.goto( PAGE );
+		const results = page.locator( '.axle-sg-test-results' );
+		await expect( results ).toContainText( 'Off on this copy' );
+		await expect( results ).toContainText( 'connect a sandbox account' );
+		await expect( results ).not.toContainText( 'Switched to test mode' );
+		const badge = card.locator( 'li', { hasText: 'PayPal Payments' } ).locator( '.axle-badge' );
+		await expect( badge ).toHaveText( 'Off on this copy' );
+		await expect( page.locator( '.axle-sg-test-mode-notice' ) ).toContainText( 'off on this copy' );
+
+		// Nothing is written: not the connection, not the 3.x option 4.x only migrates.
+		expect( wpEval( `echo wp_json_encode( array( get_option( '${ PAYPAL }' )['sandbox_merchant'], get_option( '${ PAYPAL_LEGACY }' )['sandbox_on'] ) );` ) ).toBe( '[false,false]' );
+		// PayPal's gateways leave the checkout, and its live API cannot be reached, so renewals and refunds stay off the live account.
+		expect( wpEval( `echo implode( ',', array_keys( apply_filters( 'woocommerce_available_payment_gateways', array( 'ppcp-gateway' => 1, 'ppcp-credit-card-gateway' => 1, 'cod' => 1 ) ) ) );` ) ).toBe( 'cod' );
+		expect( wpEval( `$r = wp_remote_get( 'https://api-m.paypal.com/v1/oauth2/token' ); echo is_wp_error( $r ) ? $r->get_error_code() : 'sent';` ) ).toBe( 'axle_staging_guard_http_blocked' );
+
+		// Site Health does not ask to switch it: it is kept off this copy.
+		await page.goto( '/wp-admin/site-health.php' );
+		await expect( page.getByText( 'No live payment or mail settings found on this copy' ) ).toHaveCount( 1 );
+
+		// Undo lets PayPal back on this copy.
+		await page.goto( PAGE );
+		await results.getByRole( 'link', { name: 'Undo' } ).click();
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'Undone' );
+		expect( wpEval( `echo implode( ',', array_keys( apply_filters( 'woocommerce_available_payment_gateways', array( 'ppcp-gateway' => 1, 'cod' => 1 ) ) ) );` ) ).toBe( 'ppcp-gateway,cod' );
+	} );
+
+	test( 'test values a copy pushed back to live are flagged on the screen and in Site Health, and one click puts live back, with Undo', async ( { page } ) => {
+		live();
+		wpEval( `update_option( 'wp_mail_smtp', array( 'mail' => array( 'mailer' => 'smtp' ) ), false );` );
+		wp( 'axle-staging-guard', 'test-mode', 'tick', 'stripe-for-woocommerce', 'wp-mail-smtp' );
+		// The copy's first request switches both; then its database is pushed to live.
+		copy();
+		expect( mode() ).toBe( 'yes' );
+		live();
+
+		// Never across wp-admin: only on the plugin's own screen and in Site Health.
+		await page.goto( '/wp-admin/index.php' );
+		await expect( page.getByText( 'Test mode from a staging copy is on the live site' ) ).toHaveCount( 0 );
+
+		await page.goto( PAGE );
+		const warning = page.locator( '.axle-sg-live-values' );
+		await expect( warning ).toContainText( 'Stripe for WooCommerce' );
+		await expect( warning ).toContainText( 'WP Mail SMTP' );
+		// The Guards tab never shows test mode in green on the live site.
+		const badge = page.locator( '#axle-sg-test-mode li', { hasText: 'Stripe for WooCommerce' } ).locator( '.axle-badge' );
+		await expect( badge ).toHaveText( 'Test mode on the live site' );
+		await expect( badge ).toHaveClass( /axle-badge--warning/ );
+
+		await page.goto( '/wp-admin/site-health.php' );
+		await expect( page.getByRole( 'button', { name: /Test mode from a staging copy is on the live site/ } ) ).toBeVisible();
+
+		await page.goto( PAGE );
+		await warning.getByRole( 'button', { name: 'Put the live values back' } ).click();
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'The live values are back' );
+		expect( mode() ).toBe( 'no' );
+		expect( wpEval( `$o = get_option( 'wp_mail_smtp' ); echo isset( $o['general']['do_not_send'] ) ? 'set' : $o['mail']['mailer'];` ) ).toBe( 'smtp' );
+		await expect( page.locator( '.axle-sg-live-values' ) ).toHaveCount( 0 );
+
+		await page.locator( '.notice-success' ).getByRole( 'link', { name: 'Undo' } ).click();
+		await expect( page.locator( '.notice-success' ) ).toContainText( 'Undone' );
+		expect( mode() ).toBe( 'yes' );
+		await expect( page.locator( '.axle-sg-live-values' ) ).toContainText( 'Stripe for WooCommerce' );
+
+		// Hosts that push from the command line can do the same.
+		expect( wp( 'axle-staging-guard', 'test-mode', 'restore-live' ) ).toContain( 'Live values are back: stripe-for-woocommerce, wp-mail-smtp' );
+		expect( mode() ).toBe( 'no' );
+		await page.goto( '/wp-admin/site-health.php' );
+		await expect( page.getByText( 'No test mode from a staging copy on the live site' ) ).toHaveCount( 1 );
+
+		copy();
+		expect( () => wp( 'axle-staging-guard', 'test-mode', 'restore-live' ) ).toThrow( /not the live site/ );
 	} );
 
 	test( 'ticked on live does nothing there, then a copy switches once, keeps the keys, and each item can be undone', async ( { page } ) => {

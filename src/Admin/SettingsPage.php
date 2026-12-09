@@ -347,6 +347,8 @@ final class SettingsPage implements Service {
 		?>
 			<?php $this->render_notices(); ?>
 
+			<?php $this->render_live_values(); ?>
+
 			<p class="axle-intro"><?php esc_html_e( 'On every copy of your site that is not the live one, this stops email from reaching real people, can stop or record calls to other services such as payment gateways and CRMs, asks search engines to stay away and labels the admin bar. On the live site it does nothing.', 'axle-staging-guard' ); ?></p>
 
 			<?php $this->render_steps(); ?>
@@ -830,9 +832,11 @@ final class SettingsPage implements Service {
 	private function render_test_mode_fields(): void {
 		$guarded = $this->environment->is_guarded();
 		$items   = $this->test_mode->items();
-		$modes   = array(
-			'test'    => array( 'good', __( 'In test mode', 'axle-staging-guard' ) ),
-			'live'    => array( 'warning', __( 'Live', 'axle-staging-guard' ) ),
+		// Test mode is right on a copy and wrong on the live site, so the colours follow the site.
+		$modes = array(
+			'test'    => $guarded ? array( 'good', __( 'In test mode', 'axle-staging-guard' ) ) : array( 'warning', __( 'Test mode on the live site', 'axle-staging-guard' ) ),
+			'live'    => array( $guarded ? 'warning' : 'neutral', __( 'Live', 'axle-staging-guard' ) ),
+			'off'     => array( 'info', __( 'Off on this copy', 'axle-staging-guard' ) ),
 			'missing' => array( 'neutral', __( 'Not set up here', 'axle-staging-guard' ) ),
 		);
 		?>
@@ -882,9 +886,19 @@ final class SettingsPage implements Service {
 			return;
 		}
 
+		$states = array(
+			'applied' => array( 'good', __( 'Switched to test mode', 'axle-staging-guard' ) ),
+			'skipped' => array( 'info', __( 'Was already in test mode', 'axle-staging-guard' ) ),
+			'held'    => array( 'info', __( 'Off on this copy', 'axle-staging-guard' ) ),
+			'failed'  => array( 'error', __( 'Not in test mode: still live', 'axle-staging-guard' ) ),
+			'missing' => array( 'neutral', __( 'Not set up on this copy', 'axle-staging-guard' ) ),
+			'undone'  => array( 'warning', __( 'Undone: back to what it was', 'axle-staging-guard' ) ),
+			'pending' => array( 'neutral', __( 'Waiting for the next request', 'axle-staging-guard' ) ),
+		);
+
 		$rows = array();
 		foreach ( $this->test_mode->items() as $item ) {
-			if ( in_array( $item['state'], array( 'applied', 'skipped', 'undone', 'pending' ), true ) ) {
+			if ( isset( $states[ $item['state'] ] ) ) {
 				$rows[] = $item;
 			}
 		}
@@ -893,12 +907,6 @@ final class SettingsPage implements Service {
 			return;
 		}
 
-		$states  = array(
-			'applied' => array( 'good', __( 'Switched to test mode', 'axle-staging-guard' ) ),
-			'skipped' => array( 'info', __( 'Was already in test mode', 'axle-staging-guard' ) ),
-			'undone'  => array( 'warning', __( 'Undone: back to what it was', 'axle-staging-guard' ) ),
-			'pending' => array( 'neutral', __( 'Waiting for the next request', 'axle-staging-guard' ) ),
-		);
 		$pending = $this->test_mode->pending();
 		?>
 		<section class="axle-card axle-sg-test-results" aria-labelledby="axle-sg-test-results-title">
@@ -921,7 +929,15 @@ final class SettingsPage implements Service {
 										<div class="row-actions visible"><span class="undo"><?php echo wp_kses( $undo, Html::allowed() ); ?></span></div>
 									<?php endif; ?>
 								</td>
-								<td><span class="axle-badge axle-badge--<?php echo esc_attr( $states[ $row['state'] ][0] ); ?>"><?php echo esc_html( $states[ $row['state'] ][1] ); ?></span></td>
+								<td>
+									<span class="axle-badge axle-badge--<?php echo esc_attr( $states[ $row['state'] ][0] ); ?>"><?php echo esc_html( $states[ $row['state'] ][1] ); ?></span>
+									<?php if ( 'held' === $row['state'] ) : ?>
+										<?php $adapter = Adapters::get( $row['id'] ); ?>
+										<p class="description"><?php echo esc_html( $adapter['hold']['note'] ?? '' ); ?></p>
+									<?php elseif ( 'failed' === $row['state'] ) : ?>
+										<p class="description"><?php esc_html_e( 'The switch was saved, but the plugin itself still reads live settings, for example because wp-config.php fixes them. Turn on test mode in the plugin on this copy.', 'axle-staging-guard' ); ?></p>
+									<?php endif; ?>
+								</td>
 							</tr>
 						<?php endforeach; ?>
 					</tbody>
@@ -930,6 +946,30 @@ final class SettingsPage implements Service {
 			<?php if ( $pending && $this->test_mode->is_enabled() ) : ?>
 				<?php $this->render_button( 'test_mode_apply', __( 'Switch the waiting items now', 'axle-staging-guard' ) ); ?>
 			<?php endif; ?>
+		</section>
+		<?php
+	}
+
+	/**
+	 * Prints the warning about test-mode values a copy left on the live site, with the one-click fix. Live site only.
+	 */
+	private function render_live_values(): void {
+		$found = $this->test_mode->leftovers();
+
+		if ( ! $found ) {
+			return;
+		}
+		?>
+		<section class="axle-card axle-card--danger axle-sg-live-values" aria-labelledby="axle-sg-live-values-title">
+			<h2 class="axle-card__title" id="axle-sg-live-values-title"><?php esc_html_e( 'Test mode from a staging copy is on the live site', 'axle-staging-guard' ); ?></h2>
+			<p><?php esc_html_e( 'Staging Guard switched these to test mode on a copy of this site, and they came here with the copy\'s database, for example when staging was pushed to live. While they stay, real payments through them fail, or no email goes out.', 'axle-staging-guard' ); ?></p>
+			<ul class="ul-disc">
+				<?php foreach ( $found as $item ) : ?>
+					<li><?php echo esc_html( $item['label'] ); ?></li>
+				<?php endforeach; ?>
+			</ul>
+			<p class="description"><?php esc_html_e( 'Each setting goes back to the value it had before the copy switched it. Nothing else changes, and you can undo it for ten minutes.', 'axle-staging-guard' ); ?></p>
+			<?php $this->render_button( 'restore_live', __( 'Put the live values back', 'axle-staging-guard' ) ); ?>
 		</section>
 		<?php
 	}
@@ -1025,12 +1065,12 @@ final class SettingsPage implements Service {
 	/**
 	 * The Undo link for a notice.
 	 *
-	 * @param string $what What to undo: gate_on, gate_off, lock, unlock or tasks. Anything else gives no link.
+	 * @param string $what What to undo: gate_on, gate_off, lock, unlock, tasks or live_values. Anything else gives no link.
 	 * @param string $tab  Tab to return to.
 	 * @return string Escaped HTML, or an empty string.
 	 */
 	public static function undo_link( string $what, string $tab ): string {
-		if ( ! in_array( $what, array( 'gate_on', 'gate_off', 'lock', 'unlock', 'tasks' ), true ) ) {
+		if ( ! in_array( $what, array( 'gate_on', 'gate_off', 'lock', 'unlock', 'tasks', 'live_values' ), true ) ) {
 			return '';
 		}
 
@@ -1099,6 +1139,12 @@ final class SettingsPage implements Service {
 				}
 				break;
 
+			case 'live_values':
+				if ( is_wp_error( $this->test_mode->undo_restore() ) ) {
+					$args['axle_sg_error'] = 'nothing_to_undo';
+				}
+				break;
+
 			case 'tasks':
 				$state = get_transient( TasksTab::undo_key() );
 				if ( is_array( $state ) && 2 === count( $state ) ) {
@@ -1135,11 +1181,13 @@ final class SettingsPage implements Service {
 			'http_cleared' => __( 'Request list cleared.', 'axle-staging-guard' ),
 			'undone'       => __( 'Undone.', 'axle-staging-guard' ),
 			'steps_hidden' => __( 'The Get started card is hidden for you.', 'axle-staging-guard' ),
-			'tm_applied'   => __( 'The waiting items are now in test mode.', 'axle-staging-guard' ),
+			'tm_applied'   => __( 'The waiting items were switched. The table shows what each plugin reads now.', 'axle-staging-guard' ),
+			'live_values'  => __( 'The live values are back.', 'axle-staging-guard' ),
 		);
 		$errors   = array(
 			'bad_url'         => __( 'That is not a valid http or https address.', 'axle-staging-guard' ),
 			'nothing_to_undo' => __( 'There is nothing to undo any more. The saved choice was kept for ten minutes.', 'axle-staging-guard' ),
+			'live_failed'     => __( 'The saved values were put back, but a plugin still reads test mode. Check its own settings.', 'axle-staging-guard' ),
 		);
 		$tests    = array(
 			'blocked'        => __( 'Test email blocked. It is listed under Stopped email.', 'axle-staging-guard' ),
@@ -1269,6 +1317,17 @@ final class SettingsPage implements Service {
 			case 'test_mode_apply':
 				$this->test_mode->apply_pending( true );
 				$args['axle_sg_message'] = 'tm_applied';
+				break;
+
+			case 'restore_live':
+				$result = $this->test_mode->restore_live( true );
+				if ( $result['restored'] ) {
+					$args['axle_sg_message'] = 'live_values';
+					$args['axle_sg_undo']    = 'live_values';
+				}
+				if ( $result['failed'] ) {
+					$args['axle_sg_error'] = 'live_failed';
+				}
 				break;
 
 			case 'test_email':

@@ -40,7 +40,8 @@ Axle Staging Guard prevents all five, on every copy that is not the live site.
 * Puts a password in front of the copy. Visitors who are not logged in see a small password screen instead of the site. It is off until you turn it on, and the screen is never cached or indexed. Logged-in users, IP addresses and paths you list (a health check, a webhook) skip it, and wrong passwords lock an address out for a while.
 * Makes share links for the gate: one named link per person ("For Priya at the client"), valid for 1 to 30 days, with the time it was last used in the list. Revoke a link and that person is out on their next page view. No account needed.
 * Lists every scheduled task (WP-Cron) with its owner and next run, and holds the ones you tick on staging, such as a weekly newsletter export or a subscription renewal. Tasks that look risky are ticked for you, but nothing is held until you save. A held task is listed with when it was due, never dropped silently, and you can run it once by hand. WordPress's own clean-up and privacy tasks cannot be held.
-* Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed, and each item has an Undo. Only that one setting changes: no plugin is activated or deactivated.
+* Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed, and each item has an Undo. Only that one setting changes: no plugin is activated or deactivated. After the switch the copy reads the mode back the way the plugin reads it, and says so plainly when a plugin is still live.
+* Catches test mode that came back to the live site. When a copy's database is pushed to live (a host's "push to live", WP Staging Pro, WP Migrate), the values the copy switched come with it. Tools > Staging Guard and Site Health on the live site name them, and one click puts the live values back, with Undo.
 * Adds Site Health checks that warn when email from a staging copy could still reach real people, when staging copies of the live site would not be detected, when a staging copy is open to anyone, and when tasks that look risky still run.
 * Has a Help tab on every screen and works with the keyboard and screen readers.
 
@@ -86,7 +87,7 @@ Fix the email behaviour per environment, so a database copy cannot change it:
 * `wp axle-staging-guard set mail_mode redirect` changes a setting, and `wp axle-staging-guard clear-log` empties the lists.
 * `wp axle-staging-guard gate on --password=...`, `gate off` and `gate status` control the password gate.
 * `wp axle-staging-guard gate link create "For Priya" --days=7`, `gate link list` and `gate link revoke <id>` manage share links.
-* `wp axle-staging-guard test-mode list`, `test-mode tick <id>`, `test-mode untick <id>`, `test-mode run` and `test-mode undo <id>` manage the test-mode recipe.
+* `wp axle-staging-guard test-mode list`, `test-mode tick <id>`, `test-mode untick <id>`, `test-mode run` and `test-mode undo <id>` manage the test-mode recipe. On the live site, `test-mode restore-live` puts back the live values of test-mode settings a copy left there.
 * `wp axle-staging-guard hold list`, `hold add <hook>`, `hold remove <hook>`, `hold run <hook>` and `hold log` manage held scheduled tasks.
 
 **Try it before you install.** [try.axlewp.com/axle-staging-guard](https://try.axlewp.com/axle-staging-guard) opens a private WordPress in your browser with this plugin and some demo content.
@@ -144,6 +145,16 @@ Yes. Since this version, anonymous admin-ajax.php requests are behind the gate o
 = Which plugins can it put in test mode, and what exactly does it change? =
 
 WooPayments, Stripe for WooCommerce, PayPal Payments, the Gravity Forms Stripe Add-On and WP Mail SMTP. For each it changes one value: the plugin's own test-mode switch (for WP Mail SMTP, "Do Not Send"). Keys and every other setting are left alone, and the old value is kept so Undo puts it back. It never activates, deactivates or installs a plugin, and it only changes a setting the plugin already saved. Other developers can add plugins with the `axle_staging_guard_test_mode_adapters` filter. It never changes anything on the live site: the switch only runs on a copy.
+
+After each switch the copy checks what the plugin itself will use. If WP Mail SMTP's "Do Not Send" is fixed in wp-config.php, or a write did not take, the item is shown as "Not in test mode: still live" in red, with Undo, and Site Health reports it as critical. It is never shown as test mode.
+
+= How does it handle PayPal Payments 4? =
+
+PayPal Payments 4 keeps one PayPal connection, and uses the sandbox only when a sandbox account is the one connected. There is no single switch to flip. So on a copy where the live PayPal account is connected, Staging Guard keeps PayPal off instead, and writes nothing: PayPal's payment methods leave the checkout, and calls to PayPal's live API (`api-m.paypal.com`, `api.paypal.com`) are blocked, so subscription renewals and refunds cannot reach the live account either. The copy shows "Off on this copy". To test PayPal on a copy, connect a sandbox account in PayPal Payments on that copy; Staging Guard then sees the sandbox and stops holding it. Undo on the copy lets PayPal back on. PayPal Payments 3 under its old settings screen still has a sandbox switch, and Staging Guard turns that on as before.
+
+= A copy was pushed to the live site. Is live now in test mode? =
+
+It can be: the copy's database holds the values it switched. On the live site, Tools > Staging Guard shows a red card that names each plugin a copy left in test mode, and Site Health lists it as critical. "Put the live values back" sets each value to what it was before the copy switched it, and nothing else. You can undo that for ten minutes. A value someone changed by hand since is left alone. The next copy switches the plugins again as usual. `wp axle-staging-guard test-mode restore-live` does the same from the command line.
 
 = Does the test-mode choice run again when I make a new copy? =
 

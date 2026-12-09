@@ -16,15 +16,37 @@ defined( 'ABSPATH' ) || exit;
  * path to one value inside it, and the value that means test mode. Only that
  * one value is read and written. Keys, secrets and every other setting in the
  * option are never read into the recipe, never copied and never touched.
+ *
+ * An adapter can also say how to read the mode the plugin itself uses
+ * (`mode`), when that is not simply the value written, and how to keep the
+ * plugin off a copy when it cannot be switched (`hold`): its payment gateways
+ * leave the checkout and calls to its live API are blocked.
  */
 final class Adapters {
 
 	/**
+	 * Where PayPal Payments keeps its PayPal connection: its settings screen since 3.0, and the only one from 4.0.
+	 */
+	public const PAYPAL_CONNECTION = 'woocommerce-ppcp-data-common';
+
+	/**
+	 * PayPal Payments' settings before 3.0, and under its old settings screen in 3.x. 4.x only reads it to migrate it.
+	 */
+	public const PAYPAL_LEGACY = 'woocommerce-ppcp-settings';
+
+	/**
+	 * The modes an adapter can report: test, live, or missing when the plugin is not set up here.
+	 */
+	public const MODES = array( 'test', 'live', 'missing' );
+
+	/**
 	 * The built-in adapters.
 	 *
-	 * @return array<string, array{label: string, note: string, capability: string, changes: array<int, array{option: string, path: string[], test: mixed}>}>
+	 * @return array<string, array{label: string, note: string, capability: string, changes: array<int, array{option: string, path: string[], test: mixed}>, mode?: callable, hold?: array{gateways: string[], hosts: string[], note: string}}>
 	 */
 	public static function builtin(): array {
+		$paypal_legacy = self::paypal_uses_legacy_settings();
+
 		return array(
 			'woopayments'            => array(
 				'label'      => __( 'WooPayments', 'axle-staging-guard' ),
@@ -52,14 +74,25 @@ final class Adapters {
 			),
 			'paypal-payments'        => array(
 				'label'      => __( 'PayPal Payments', 'axle-staging-guard' ),
-				'note'       => __( 'Turns on sandbox mode.', 'axle-staging-guard' ),
+				'note'       => $paypal_legacy
+					? __( 'Turns on sandbox mode.', 'axle-staging-guard' )
+					: __( 'PayPal Payments 4 uses the sandbox only when a sandbox account is connected. While the live account is connected, a copy takes PayPal off the checkout and blocks calls to PayPal\'s live API instead.', 'axle-staging-guard' ),
 				'capability' => 'manage_woocommerce',
-				'changes'    => array(
-					array(
-						'option' => 'woocommerce-ppcp-settings',
-						'path'   => array( 'sandbox_on' ),
-						'test'   => true,
-					),
+				// Since its new settings screen the sandbox is a separate PayPal connection, so there is no one value to switch.
+				'changes'    => $paypal_legacy
+					? array(
+						array(
+							'option' => self::PAYPAL_LEGACY,
+							'path'   => array( 'sandbox_on' ),
+							'test'   => true,
+						),
+					)
+					: array(),
+				'mode'       => array( self::class, 'paypal_mode' ),
+				'hold'       => array(
+					'gateways' => array( 'ppcp-' ),
+					'hosts'    => array( 'api-m.paypal.com', 'api.paypal.com' ),
+					'note'     => __( 'Off on this copy: the live PayPal account is connected, so PayPal is off the checkout and its live API is blocked. To test PayPal here, connect a sandbox account in PayPal Payments on this copy.', 'axle-staging-guard' ),
 				),
 			),
 			'gravityforms-stripe'    => array(
@@ -85,6 +118,7 @@ final class Adapters {
 						'test'   => true,
 					),
 				),
+				'mode'       => array( self::class, 'wp_mail_smtp_mode' ),
 			),
 		);
 	}
@@ -92,7 +126,7 @@ final class Adapters {
 	/**
 	 * Every adapter, after the filter, with bad entries dropped.
 	 *
-	 * @return array<string, array{label: string, note: string, capability: string, changes: array<int, array{option: string, path: string[], test: mixed}>}>
+	 * @return array<string, array{label: string, note: string, capability: string, changes: array<int, array{option: string, path: string[], test: mixed}>, mode?: callable, hold?: array{gateways: string[], hosts: string[], note: string}}>
 	 */
 	public static function all(): array {
 		/**
@@ -102,6 +136,10 @@ final class Adapters {
 		 * array( 'option' => string, 'path' => string[], 'test' => value that means test mode ) ).
 		 * The path leads to one value inside the option. Remove an id to take a plugin out.
 		 *
+		 * Optional: 'mode' => a callable that returns what the plugin itself uses now, test, live or missing
+		 * (default: the values in 'changes'), and 'hold' => array( 'gateways' => gateway id prefixes,
+		 * 'hosts' => live API hosts, 'note' => string ), used on a copy while the plugin cannot be put in test mode.
+		 *
 		 * @param array $adapters Adapter id => definition.
 		 */
 		$adapters = (array) apply_filters( 'axle_staging_guard_test_mode_adapters', self::builtin() );
@@ -109,12 +147,12 @@ final class Adapters {
 
 		foreach ( $adapters as $id => $adapter ) {
 			$id = sanitize_key( (string) $id );
-			if ( '' === $id || ! is_array( $adapter ) || empty( $adapter['changes'] ) || ! is_array( $adapter['changes'] ) ) {
+			if ( '' === $id || ! is_array( $adapter ) ) {
 				continue;
 			}
 
 			$changes = array();
-			foreach ( $adapter['changes'] as $change ) {
+			foreach ( (array) ( $adapter['changes'] ?? array() ) as $change ) {
 				if ( ! is_array( $change ) || empty( $change['option'] ) || ! array_key_exists( 'test', $change ) ) {
 					continue;
 				}
@@ -124,7 +162,10 @@ final class Adapters {
 					'test'   => $change['test'],
 				);
 			}
-			if ( ! $changes ) {
+			$mode = $adapter['mode'] ?? null;
+
+			// Nothing to write and no way to read the mode: nothing to work with.
+			if ( ! $changes && ! is_callable( $mode ) ) {
 				continue;
 			}
 
@@ -134,6 +175,19 @@ final class Adapters {
 				'capability' => (string) ( $adapter['capability'] ?? 'manage_options' ),
 				'changes'    => $changes,
 			);
+			if ( is_callable( $mode ) ) {
+				$clean[ $id ]['mode'] = $mode;
+			}
+
+			$hold = isset( $adapter['hold'] ) && is_array( $adapter['hold'] ) ? $adapter['hold'] : array();
+			$hold = array(
+				'gateways' => array_values( array_filter( array_map( 'strval', (array) ( $hold['gateways'] ?? array() ) ) ) ),
+				'hosts'    => array_values( array_filter( array_map( 'strtolower', array_map( 'strval', (array) ( $hold['hosts'] ?? array() ) ) ) ) ),
+				'note'     => (string) ( $hold['note'] ?? '' ),
+			);
+			if ( $hold['gateways'] || $hold['hosts'] ) {
+				$clean[ $id ]['hold'] = $hold;
+			}
 		}
 
 		return $clean;
@@ -150,7 +204,46 @@ final class Adapters {
 	}
 
 	/**
-	 * Whether the plugin is set up on this site: every option the adapter changes exists.
+	 * What the plugin itself uses right now: test, live, or missing when it is not set up here.
+	 *
+	 * This is the read-back after a switch. A value that was written but that
+	 * the plugin does not use (a constant in wp-config.php, another option, a
+	 * write that did not take) reads as live, never as test.
+	 *
+	 * @param array $adapter Adapter definition.
+	 * @return string
+	 */
+	public static function mode( array $adapter ): string {
+		if ( isset( $adapter['mode'] ) && is_callable( $adapter['mode'] ) ) {
+			$mode = call_user_func( $adapter['mode'] );
+
+			// An answer that is not one of the three never counts as test mode.
+			return in_array( $mode, self::MODES, true ) ? $mode : 'live';
+		}
+
+		if ( empty( $adapter['changes'] ) ) {
+			return 'missing';
+		}
+
+		foreach ( $adapter['changes'] as $change ) {
+			if ( false === get_option( $change['option'] ) ) {
+				return 'missing';
+			}
+		}
+
+		foreach ( $adapter['changes'] as $change ) {
+			$found = false;
+			$value = self::read( get_option( $change['option'] ), $change['path'], $found );
+			if ( ! $found || ! self::same( $value, $change['test'] ) ) {
+				return 'live';
+			}
+		}
+
+		return 'test';
+	}
+
+	/**
+	 * Whether the plugin is set up on this site.
 	 *
 	 * Nothing to switch means nothing to tick.
 	 *
@@ -158,31 +251,95 @@ final class Adapters {
 	 * @return bool
 	 */
 	public static function is_present( array $adapter ): bool {
-		foreach ( $adapter['changes'] as $change ) {
-			if ( false === get_option( $change['option'] ) ) {
-				return false;
-			}
-		}
-
-		return true;
+		return 'missing' !== self::mode( $adapter );
 	}
 
 	/**
-	 * Whether every value the adapter changes is already in test mode.
+	 * Whether the plugin itself is in test mode now.
 	 *
 	 * @param array $adapter Adapter definition.
 	 * @return bool
 	 */
 	public static function is_test( array $adapter ): bool {
-		foreach ( $adapter['changes'] as $change ) {
-			$found = false;
-			$value = self::read( get_option( $change['option'] ), $change['path'], $found );
-			if ( ! $found || ! self::same( $value, $change['test'] ) ) {
-				return false;
+		return 'test' === self::mode( $adapter );
+	}
+
+	/**
+	 * Whether PayPal Payments reads its mode from its pre-4.0 settings: before 3.0, or 3.x under its old settings screen.
+	 *
+	 * @return bool
+	 */
+	public static function paypal_uses_legacy_settings(): bool {
+		$module = 'WooCommerce\\PayPalCommerce\\Settings\\SettingsModule';
+
+		if ( class_exists( $module ) ) {
+			// 3.x asks this to choose its settings screen. 4.x has only the new one and no such method.
+			$old_screen = array( $module, 'should_use_the_old_ui' );
+
+			return is_callable( $old_screen ) && (bool) call_user_func( $old_screen );
+		}
+
+		// PayPal Payments is not loaded, or is older than 3.0: go by what it saved.
+		return false === get_option( self::PAYPAL_CONNECTION ) && false !== get_option( self::PAYPAL_LEGACY );
+	}
+
+	/**
+	 * The mode PayPal Payments uses.
+	 *
+	 * From its new settings screen on, the API host follows the connected
+	 * account (`sandbox_merchant`), not a switch. Under the old screen it
+	 * followed `sandbox_on`.
+	 *
+	 * @return string test, live or missing.
+	 */
+	public static function paypal_mode(): string {
+		if ( self::paypal_uses_legacy_settings() ) {
+			$legacy = get_option( self::PAYPAL_LEGACY );
+
+			if ( ! is_array( $legacy ) ) {
+				return 'missing';
+			}
+
+			return ! empty( $legacy['sandbox_on'] ) ? 'test' : 'live';
+		}
+
+		$connection = get_option( self::PAYPAL_CONNECTION );
+
+		// No PayPal account connected: PayPal Payments cannot take a payment here.
+		if ( ! is_array( $connection ) || empty( $connection['merchant_id'] ) || empty( $connection['client_id'] ) ) {
+			return 'missing';
+		}
+
+		return ! empty( $connection['sandbox_merchant'] ) ? 'test' : 'live';
+	}
+
+	/**
+	 * Whether WP Mail SMTP sends nothing.
+	 *
+	 * Constants in wp-config.php can fix "Do Not Send" (WPMS_ON with WPMS_DO_NOT_SEND),
+	 * and then the saved value does nothing, so the plugin is asked.
+	 *
+	 * @return string test, live or missing.
+	 */
+	public static function wp_mail_smtp_mode(): string {
+		$options = get_option( 'wp_mail_smtp' );
+
+		if ( false === $options ) {
+			return 'missing';
+		}
+
+		$class = 'WPMailSMTP\\Options';
+		if ( class_exists( $class ) && is_callable( array( $class, 'init' ) ) ) {
+			$plugin = call_user_func( array( $class, 'init' ) );
+			if ( is_object( $plugin ) && method_exists( $plugin, 'is_const_defined' ) && method_exists( $plugin, 'get' ) && $plugin->is_const_defined( 'general', 'do_not_send' ) ) {
+				return self::same( $plugin->get( 'general', 'do_not_send' ), true ) ? 'test' : 'live';
 			}
 		}
 
-		return true;
+		$found = false;
+		$value = self::read( $options, array( 'general', 'do_not_send' ), $found );
+
+		return $found && self::same( $value, true ) ? 'test' : 'live';
 	}
 
 	/**
