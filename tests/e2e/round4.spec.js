@@ -63,7 +63,9 @@ test.describe( 'Round 4 fixes', () => {
 	} );
 
 	test( 'Action Scheduler: a held hook stays pending through every runner, is listed, and runs once by hand', async ( { page } ) => {
-		wp( 'plugin', 'install', 'action-scheduler', '--activate' );
+		// Action Scheduler 4 needs WordPress 6.9. The oldest leg gets 3.9.3, the last release for WordPress 6.5 and later.
+		const older = 'yes' === wpEval( `echo version_compare( get_bloginfo( 'version' ), '6.9', '<' ) ? 'yes' : 'no';` );
+		wp( 'plugin', 'install', 'action-scheduler', '--activate', ...( older ? [ '--version=3.9.3' ] : [] ) );
 		const schedule = () =>
 			wpEval(
 				`as_unschedule_all_actions( 'asg_e2e_subscription_payment' ); as_unschedule_all_actions( 'asg_e2e_plain_action' ); as_schedule_single_action( time() - 120, 'asg_e2e_subscription_payment', array( 'subscription_id' => 51 ) ); as_schedule_single_action( time() - 60, 'asg_e2e_plain_action', array( 7 ) );`
