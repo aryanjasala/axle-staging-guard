@@ -192,8 +192,11 @@ test.describe( 'Round 4 fixes', () => {
 		try {
 			// The live site: the constant alone would let a copy made with wp-config.php count as live.
 			live();
-			await page.goto( PAGE );
-			await expect( page.locator( '.axle-sg-lock' ) ).toContainText( 'WP_ENVIRONMENT_TYPE says production here' );
+			// The web server's OPcache may serve the old wp-config.php for a moment.
+			await expect( async () => {
+				await page.goto( PAGE );
+				await expect( page.locator( '.axle-sg-lock' ) ).toContainText( 'WP_ENVIRONMENT_TYPE says production here', { timeout: 1000 } );
+			} ).toPass( { timeout: 15000 } );
 			await page.goto( '/wp-admin/site-health.php' );
 			await expect( page.getByRole( 'button', { name: /A copy made with wp-config.php would count as the live site/ } ) ).toBeVisible();
 
@@ -205,6 +208,8 @@ test.describe( 'Round 4 fixes', () => {
 			await expect( page.locator( '.axle-sg-lock' ) ).toContainText( 'this copy counts as staging' );
 		} finally {
 			wp( 'config', 'delete', 'WP_ENVIRONMENT_TYPE', '--type=constant' );
+			// Let OPcache pick up the file without the constant before the next test.
+			await page.waitForTimeout( 3000 );
 		}
 	} );
 } );

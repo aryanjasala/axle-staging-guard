@@ -176,6 +176,27 @@ final class PushCheckTest extends TestCase {
 		$this->assertCount( 5, $live->findings(), 'Named again.' );
 	}
 
+	public function test_writing_the_copy_s_values_back_never_becomes_live_s_note(): void {
+		$this->push_a_busy_copy_to_live();
+		$live = $this->site( self::LIVE );
+		$live->check();
+		$live->restore();
+
+		// As in WordPress: every option write tells the live site to note its values again.
+		Functions\when( 'did_action' )->justReturn( 1 );
+		Functions\when( 'update_option' )->alias(
+			function ( $name, $value ) use ( $live ) {
+				$this->options[ $name ] = $value;
+				$live->option_changed( $name );
+				return true;
+			}
+		);
+
+		$this->assertTrue( $live->undo() );
+		$this->assertSame( '1', $live->live_values()['blog_public'], 'The note keeps the live site\'s own value.' );
+		$this->assertCount( 5, $live->findings() );
+	}
+
 	public function test_undo_ends_after_its_window(): void {
 		$this->push_a_busy_copy_to_live();
 		$live = $this->site( self::LIVE );

@@ -56,6 +56,13 @@ final class PushCheck implements Service {
 	private ?array $watched = null;
 
 	/**
+	 * Whether this class is writing values itself, so the writes are not noted as the live site's own.
+	 *
+	 * @var bool
+	 */
+	private bool $writing = false;
+
+	/**
 	 * Saved settings.
 	 *
 	 * @var Settings
@@ -264,7 +271,7 @@ final class PushCheck implements Service {
 	 * Notes the live site's values. Live only, and never while a copy's values are here.
 	 */
 	public function note_live_values(): void {
-		if ( $this->environment->is_guarded() || $this->stamp_found() ) {
+		if ( $this->writing || $this->environment->is_guarded() || $this->stamp_found() ) {
 			return;
 		}
 
@@ -471,10 +478,11 @@ final class PushCheck implements Service {
 			return $result;
 		}
 
-		$from_recipe = $this->recipe->restore_live( $only_allowed, false );
-		$result      = array_merge( $result, $from_recipe );
-		$before      = $this->live_values();
-		$undo        = array();
+		$this->writing = true;
+		$from_recipe   = $this->recipe->restore_live( $only_allowed, false );
+		$result        = array_merge( $result, $from_recipe );
+		$before        = $this->live_values();
+		$undo          = array();
 
 		foreach ( $found as $id => $finding ) {
 			if ( in_array( $id, $from_recipe['restored'], true ) || in_array( $id, $from_recipe['failed'], true ) ) {
@@ -518,6 +526,8 @@ final class PushCheck implements Service {
 			),
 			false
 		);
+
+		$this->writing = false;
 
 		if ( ! $result['left'] ) {
 			$this->forget();
@@ -574,21 +584,26 @@ final class PushCheck implements Service {
 		$undo   = (array) $this->settings->get( 'push_undo' );
 		$recent = isset( $undo['at'] ) && time() - (int) $undo['at'] <= $this->recipe->restore_undo_seconds();
 
-		$recipe = $this->recipe->undo_restore( $only_allowed );
 		if ( ! $recent ) {
-			return $recipe;
+			return $this->recipe->undo_restore( $only_allowed );
 		}
+
+		// The stamp goes back first: the copy's values are about to be written, and they must not become the live site's note.
+		$this->settings->update(
+			array(
+				'copy_stamp' => (array) ( $undo['stamp'] ?? array() ),
+				'push'       => (array) ( $undo['push'] ?? array() ),
+				'push_undo'  => array(),
+			),
+			false
+		);
+
+		$this->writing = true;
+		$this->recipe->undo_restore( $only_allowed );
 
 		$values = (array) ( $undo['values'] ?? array() );
 		if ( isset( $values['blog_public'] ) ) {
 			update_option( 'blog_public', (string) $values['blog_public'] );
-		}
-
-		$changes = array();
-		foreach ( array( 'gate_enabled', 'cron_held' ) as $key ) {
-			if ( array_key_exists( $key, $values ) ) {
-				$changes[ $key ] = $values[ $key ];
-			}
 		}
 
 		foreach ( (array) ( $values['adapters'] ?? array() ) as $id => $restore ) {
@@ -599,14 +614,16 @@ final class PushCheck implements Service {
 			$this->put_adapter_back( (array) $restore );
 		}
 
-		$this->settings->update(
-			$changes + array(
-				'copy_stamp' => (array) ( $undo['stamp'] ?? array() ),
-				'push'       => (array) ( $undo['push'] ?? array() ),
-				'push_undo'  => array(),
-			),
-			false
-		);
+		$changes = array();
+		foreach ( array( 'gate_enabled', 'cron_held' ) as $key ) {
+			if ( array_key_exists( $key, $values ) ) {
+				$changes[ $key ] = $values[ $key ];
+			}
+		}
+		if ( $changes ) {
+			$this->settings->update( $changes, false );
+		}
+		$this->writing = false;
 
 		return true;
 	}
