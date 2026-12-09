@@ -12,17 +12,15 @@ Stop staging sites from emailing customers, calling live APIs and showing in Goo
 
 == Description ==
 
-Every agency has a staging story. A copy of the live database goes to staging, and then:
+A copy of the live database goes to staging, and then:
 
 * a scheduled task emails every customer from the staging site,
 * Google indexes staging.example.com and it outranks the real site,
 * someone spends an hour editing staging, thinking it was live.
 
-A fourth one is quieter: the copy keeps talking to your payment gateway, CRM, Mailchimp list or Zapier webhooks with the live keys it inherited.
+The copy also keeps talking to your payment gateway, CRM, Mailchimp list or Zapier webhooks with the live keys it inherited. And someone can find staging.example.com in a certificate log, with the unfinished site open to anyone who has the address.
 
-A fifth is the one a client finds out about: someone finds staging.example.com in a certificate log, and the unfinished site is open to anyone with the address.
-
-Axle Staging Guard prevents all five, on every copy that is not the live site.
+Axle Staging Guard prevents all of these, on every copy that is not the live site.
 
 **On staging, development and local copies it:**
 
@@ -120,7 +118,7 @@ The list of outgoing requests holds none: no query strings, bodies or headers, a
 
 = Does it block my payment gateway's test mode? =
 
-It blocks hosts, not modes. `api.stripe.com` and `api.paypal.com` are the same host whether the key is a test key or a live one, so in "Block all except allowed hosts" both are blocked until you allow them. Allow the sandbox host you want to test against (for example `sandbox.paypal.com`), or allow `api.stripe.com` only when the copy has test keys. Not sure which hosts a plugin calls? Use "Log only" for a day and read the list.
+It blocks hosts, not modes. `api.stripe.com` and `api.paypal.com` are the same host whether the key is a test key or a live one, so in "Block all except allowed hosts" both are blocked until you allow them. Allow the sandbox host you want to test against (for example `sandbox.paypal.com`), or allow `api.stripe.com` only when the copy has test keys. To find which hosts a plugin calls, use "Log only" for a day and read the list.
 
 = How do I allow a host? =
 

@@ -1,6 +1,6 @@
 # Reference
 
-## How a copy is classified
+## Classifying a copy
 
 1. **`WP_ENVIRONMENT_TYPE`**, from wp-config.php or the server environment, when it is set. `staging`, `development` and `local` turn the guards on. `production` turns them off, unless the production hosts or the lock below say this domain is not the live one: a host's "clone site" and a backup restored on another server copy wp-config.php too, so its `production` proves nothing on a copy. The `axle_staging_guard_production_constant_wins` filter lets the constant win, for setups where every copy sets its own.
 2. Otherwise **`AXLE_STAGING_GUARD_PRODUCTION_HOSTS`**, a list of the live site's domains. A domain on the list is production, anything else is staging. This is the most reliable option when the live site answers on several domains, and on multisite networks with mapped domains.
