@@ -39,11 +39,11 @@ test.describe( 'Outgoing requests', () => {
 		wp( 'plugin', 'activate', 'axle-staging-guard' );
 		expect( wpEval( `echo get_option( '${ OPTION }' )['http_mode'];` ) ).toBe( 'log' );
 
-		// Reactivating a site that has settings changes nothing.
+		// Reactivating a site that has settings never switches it to log only. Another save may store the default, allow.
 		wpEval( `update_option( '${ OPTION }', array( 'mail_mode' => 'block' ), false );` );
 		wp( 'plugin', 'deactivate', 'axle-staging-guard' );
 		wp( 'plugin', 'activate', 'axle-staging-guard' );
-		expect( wpEval( `echo isset( get_option( '${ OPTION }' )['http_mode'] ) ? 'set' : 'unset';` ) ).toBe( 'unset' );
+		expect( wpEval( `$s = get_option( '${ OPTION }' ); echo $s['http_mode'] ?? 'allow';` ) ).toBe( 'allow' );
 		staging();
 		expect( JSON.parse( wp( 'axle-staging-guard', 'status', '--format=json' ) ).http ).toBe( 'allow' );
 	} );
