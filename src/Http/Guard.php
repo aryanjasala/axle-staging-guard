@@ -234,7 +234,8 @@ final class Guard implements Service {
 			 *
 			 * @param array  $decision {
 			 *     @type string $action  allow, log or block.
-			 *     @type string $reason  Why: blocklisted, always_allowed, allowlisted, mode_allow, mode_log, mode_block or no_host.
+			 *     @type string $reason  Why: blocklisted, always_allowed, allowlisted, mode_allow, mode_log, mode_block, no_host,
+			 *                           or test_mode_hold (a payment plugin on its live account is kept off this copy).
 			 *     @type string $host    Host of the request.
 			 *     @type string $path    Path, with secrets masked and no query string.
 			 *     @type string $method  HTTP method.
@@ -289,6 +290,10 @@ final class Guard implements Service {
 
 			case 'mode_allow':
 				return __( 'Goes through: outgoing requests are set to allow all.', 'axle-staging-guard' );
+
+			case 'test_mode_hold':
+				/* translators: %s: host name. */
+				return sprintf( __( 'Blocked: %s is the live API of a payment plugin that is ticked for test mode but still uses its live account here, so it is kept off this copy.', 'axle-staging-guard' ), $host );
 
 			default:
 				return 'block' === ( $decision['action'] ?? '' )
@@ -351,12 +356,18 @@ final class Guard implements Service {
 		 */
 		do_action( 'axle_staging_guard_http_blocked', $entry );
 
-		$message = sprintf(
-			/* translators: 1: host name, 2: environment name, e.g. "staging". */
-			__( 'Axle Staging Guard stopped this request to %1$s because this is a %2$s copy of the site. To let it through, add the host to the allowed hosts under Tools > Staging Guard.', 'axle-staging-guard' ),
-			$entry['host'],
-			strtolower( $this->environment->label() )
-		);
+		$message = 'test_mode_hold' === $entry['reason']
+			? sprintf(
+				/* translators: %s: host name. */
+				__( 'Axle Staging Guard stopped this request to %s: the payment plugin on this copy still uses its live account, so it is kept off the copy. Connect its test or sandbox account on this copy to use it here.', 'axle-staging-guard' ),
+				$entry['host']
+			)
+			: sprintf(
+				/* translators: 1: host name, 2: environment name, e.g. "staging". */
+				__( 'Axle Staging Guard stopped this request to %1$s because this is a %2$s copy of the site. To let it through, add the host to the allowed hosts under Tools > Staging Guard.', 'axle-staging-guard' ),
+				$entry['host'],
+				strtolower( $this->environment->label() )
+			);
 
 		/**
 		 * Filters the message of the error a blocked request returns.

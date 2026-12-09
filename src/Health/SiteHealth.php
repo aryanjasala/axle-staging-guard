@@ -127,9 +127,42 @@ final class SiteHealth implements Service {
 				'label' => __( 'Axle Staging Guard test mode', 'axle-staging-guard' ),
 				'test'  => array( $this, 'run_test_mode' ),
 			);
+		} else {
+			// A copy's database pushed back to live brings the test-mode values the copy switched.
+			$tests['direct']['axle_staging_guard_live_values'] = array(
+				'label' => __( 'Axle Staging Guard test mode on the live site', 'axle-staging-guard' ),
+				'test'  => array( $this, 'run_live_values' ),
+			);
 		}
 
 		return $tests;
+	}
+
+	/**
+	 * Tests whether test-mode values a copy switched are on the live site.
+	 *
+	 * @return array Site Health result.
+	 */
+	public function run_live_values(): array {
+		$action = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG ) ), esc_html__( 'Put the live values back', 'axle-staging-guard' ) );
+		// Every item counts here, also those the viewer does not manage: the site is broken either way.
+		$found = $this->test_mode->leftovers( false );
+
+		if ( $found ) {
+			return $this->result(
+				'critical',
+				__( 'Test mode from a staging copy is on the live site', 'axle-staging-guard' ),
+				sprintf(
+					/* translators: %s: names of plugins, separated by commas. */
+					__( 'Staging Guard switched these to test mode on a copy of this site, and they came here with the copy\'s database: %s. While they stay, real payments through them fail, or no email goes out. Tools > Staging Guard puts the live values back in one click.', 'axle-staging-guard' ),
+					implode( ', ', wp_list_pluck( $found, 'label' ) )
+				),
+				$action,
+				'axle_staging_guard_live_values'
+			);
+		}
+
+		return $this->result( 'good', __( 'No test mode from a staging copy on the live site', 'axle-staging-guard' ), __( 'None of the settings Staging Guard switches on copies is in test mode here because of a copy.', 'axle-staging-guard' ), '', 'axle_staging_guard_live_values' );
 	}
 
 	/**
@@ -154,7 +187,22 @@ final class SiteHealth implements Service {
 	 */
 	public function run_test_mode(): array {
 		$action = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG . '#axle-sg-test-mode' ) ), esc_html__( 'Open test mode', 'axle-staging-guard' ) );
+		$failed = $this->test_mode->failed();
 		$live   = $this->test_mode->live_items();
+
+		if ( $failed ) {
+			return $this->result(
+				'critical',
+				__( 'Test mode could not be confirmed on this copy', 'axle-staging-guard' ),
+				sprintf(
+					/* translators: %s: names of plugins, separated by commas. */
+					__( 'These were ticked for test mode, but the plugin itself still reads live settings on this copy: %s. Real cards can be charged or real email sent. Turn on test mode in each plugin on this copy.', 'axle-staging-guard' ),
+					implode( ', ', $failed )
+				),
+				$action,
+				'axle_staging_guard_test_mode'
+			);
+		}
 
 		if ( $live ) {
 			return $this->result(
@@ -170,7 +218,16 @@ final class SiteHealth implements Service {
 			);
 		}
 
-		return $this->result( 'good', __( 'No live payment or mail settings found on this copy', 'axle-staging-guard' ), __( 'Every supported payment and mail plugin that is set up here is in test mode, or none is installed.', 'axle-staging-guard' ), $action, 'axle_staging_guard_test_mode' );
+		$held = array_intersect_key( wp_list_pluck( $this->test_mode->items( false ), 'label', 'id' ), $this->test_mode->held() );
+		$note = $held
+			? sprintf(
+				/* translators: %s: names of plugins, separated by commas. */
+				__( 'Every supported payment and mail plugin that is set up here is in test mode, or kept off this copy because its live account is connected: %s.', 'axle-staging-guard' ),
+				implode( ', ', $held )
+			)
+			: __( 'Every supported payment and mail plugin that is set up here is in test mode, or none is installed.', 'axle-staging-guard' );
+
+		return $this->result( 'good', __( 'No live payment or mail settings found on this copy', 'axle-staging-guard' ), $note, $action, 'axle_staging_guard_test_mode' );
 	}
 
 	/**

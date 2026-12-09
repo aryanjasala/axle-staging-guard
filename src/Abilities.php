@@ -305,11 +305,11 @@ final class Abilities implements Service {
 				'ticked' => array( 'type' => 'boolean' ),
 				'mode'   => array(
 					'type'        => 'string',
-					'description' => 'test, live or missing (the plugin has no saved settings here).',
+					'description' => 'What the plugin itself reads now: test, live, off (still on its live account and kept off this copy) or missing (not set up here).',
 				),
 				'state'  => array(
 					'type'        => 'string',
-					'description' => 'none, pending, applied, skipped or undone on this copy.',
+					'description' => 'none, pending, applied, skipped, held, failed (written but the plugin still reads live), missing or undone on this copy.',
 				),
 			),
 		);

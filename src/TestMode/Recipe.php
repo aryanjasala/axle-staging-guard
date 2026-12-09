@@ -10,6 +10,7 @@ namespace AryanX\Axle\StagingGuard\TestMode;
 use AryanX\Axle\StagingGuard\Admin\Html;
 use AryanX\Axle\StagingGuard\Admin\SettingsPage;
 use AryanX\Axle\StagingGuard\Environment;
+use AryanX\Axle\StagingGuard\Http\Rules;
 use AryanX\Axle\StagingGuard\Service;
 use AryanX\Axle\StagingGuard\Settings;
 
@@ -24,15 +25,34 @@ defined( 'ABSPATH' ) || exit;
  *
  * Only one saved setting of each ticked plugin changes. No plugin is ever
  * activated, deactivated, installed or removed, and an option that does not
- * exist is never created.
+ * exist is never created. After a switch the mode is read back the way the
+ * plugin reads it: a switch the plugin does not use is a failure, never
+ * "test mode". A plugin that cannot be switched with one value (PayPal
+ * Payments 4 with the live account connected) is held off the copy instead,
+ * at runtime, with nothing written.
  *
- * Nothing here runs on the live site: apply() refuses unless the guards are on.
+ * Nothing here switches anything on the live site: apply() refuses unless the
+ * guards are on. On the live site it only looks for test-mode values a copy
+ * wrote that came back with its database, and puts the live values back when
+ * a person asks.
  */
 final class Recipe implements Service {
 
 	public const DISMISS_ACTION = 'axle_staging_guard_test_mode_dismiss';
 
 	private const LOCK = 'axle_staging_guard_test_mode_lock';
+
+	/**
+	 * How long "Undo" can put test values back on the live site after they were cleared.
+	 */
+	private const RESTORE_UNDO_SECONDS = 10 * MINUTE_IN_SECONDS;
+
+	/**
+	 * Items held off this copy, worked out once per request on init.
+	 *
+	 * @var array<string, array{gateways: string[], hosts: string[], note: string}>
+	 */
+	private array $holds = array();
 
 	/**
 	 * Saved settings.
@@ -60,7 +80,7 @@ final class Recipe implements Service {
 	}
 
 	/**
-	 * Registered on copies only: the first-request switch and the notice.
+	 * Registered on copies only: the first-request switch, the holds and the notice.
 	 */
 	public function register(): void {
 		add_action( 'admin_notices', array( $this, 'render_notice' ) );
@@ -68,6 +88,107 @@ final class Recipe implements Service {
 
 		// On init, not earlier: the item names are translated, and a translation before init loads the text domain too soon.
 		add_action( 'init', array( $this, 'apply_on_first_request' ), 1 );
+		add_action( 'init', array( $this, 'start_holds' ), 2 );
+	}
+
+	/**
+	 * Keeps held plugins off this copy: their gateways leave the checkout and their live API is blocked.
+	 *
+	 * Nothing is written, so nothing can travel back to the live site.
+	 */
+	public function start_holds(): void {
+		$this->holds = $this->held();
+
+		if ( ! $this->holds ) {
+			return;
+		}
+
+		// Last, so a gateway another filter adds back still leaves.
+		add_filter( 'woocommerce_available_payment_gateways', array( $this, 'hold_gateways' ), PHP_INT_MAX );
+		add_filter( 'axle_staging_guard_http_decision', array( $this, 'hold_request' ), 10, 2 );
+	}
+
+	/**
+	 * Ticked items on this copy that cannot be in test mode and are kept off it, with how.
+	 *
+	 * A held item is one the plugin itself still runs on its live account (for
+	 * PayPal Payments 4, the live account is the connected one). Undo on the
+	 * copy releases it.
+	 *
+	 * @return array<string, array{gateways: string[], hosts: string[], note: string}> Item id => hold.
+	 */
+	public function held(): array {
+		// Runs on every request on a copy: nothing ticked means nothing more to read.
+		if ( ! $this->state()['items'] || ! $this->environment->is_guarded() || ! $this->is_enabled() ) {
+			return array();
+		}
+
+		$held = array();
+		$done = $this->applied();
+
+		foreach ( $this->ticked() as $id ) {
+			$adapter = Adapters::get( $id );
+			if ( null === $adapter || empty( $adapter['hold'] ) || 'undone' === ( $done[ $id ]['state'] ?? '' ) ) {
+				continue;
+			}
+			if ( 'live' === Adapters::mode( $adapter ) ) {
+				$held[ $id ] = $adapter['hold'];
+			}
+		}
+
+		return $held;
+	}
+
+	/**
+	 * Takes held plugins' gateways off the checkout.
+	 *
+	 * @param mixed $gateways Gateway id => gateway.
+	 * @return mixed
+	 */
+	public function hold_gateways( $gateways ) {
+		if ( ! is_array( $gateways ) ) {
+			return $gateways;
+		}
+
+		foreach ( $this->holds as $hold ) {
+			foreach ( array_keys( $gateways ) as $gateway ) {
+				foreach ( $hold['gateways'] as $prefix ) {
+					if ( 0 === strpos( (string) $gateway, $prefix ) ) {
+						unset( $gateways[ $gateway ] );
+					}
+				}
+			}
+		}
+
+		return $gateways;
+	}
+
+	/**
+	 * Blocks requests to a held plugin's live API, in every request mode.
+	 *
+	 * Renewals, refunds and captures run without a checkout, so taking the
+	 * gateway off the checkout alone would not keep the copy off the live account.
+	 *
+	 * @param array $decision What the request guard decided.
+	 * @param mixed $url      The request URL.
+	 * @return array
+	 */
+	public function hold_request( $decision, $url ): array {
+		$decision = (array) $decision;
+		$host     = (string) ( $decision['host'] ?? Rules::host( (string) $url ) );
+
+		if ( 'block' === ( $decision['action'] ?? '' ) || '' === $host ) {
+			return $decision;
+		}
+
+		foreach ( $this->holds as $hold ) {
+			if ( Rules::matches_any( $host, $hold['hosts'] ) ) {
+				$decision['action'] = 'block';
+				$decision['reason'] = 'test_mode_hold';
+			}
+		}
+
+		return $decision;
 	}
 
 	/**
@@ -98,14 +219,15 @@ final class Recipe implements Service {
 	/**
 	 * The saved recipe state.
 	 *
-	 * @return array{items: string[], applied: array}
+	 * @return array{items: string[], applied: array, restored: array}
 	 */
 	private function state(): array {
 		$state = (array) $this->settings->get( 'test_mode' );
 
 		return array(
-			'items'   => array_values( array_filter( array_map( 'strval', (array) ( $state['items'] ?? array() ) ) ) ),
-			'applied' => (array) ( $state['applied'] ?? array() ),
+			'items'    => array_values( array_filter( array_map( 'strval', (array) ( $state['items'] ?? array() ) ) ) ),
+			'applied'  => (array) ( $state['applied'] ?? array() ),
+			'restored' => (array) ( $state['restored'] ?? array() ),
 		);
 	}
 
@@ -317,7 +439,7 @@ final class Recipe implements Service {
 		}
 
 		$result = array(
-			'state'   => $changes ? 'applied' : 'skipped',
+			'state'   => $this->verify( $adapter, (bool) $changes ),
 			'changes' => $changes,
 		);
 
@@ -331,20 +453,50 @@ final class Recipe implements Service {
 			);
 		}
 		$state['applied']['items'][ $id ] = $result;
-		$state['applied']['seen']         = 'applied' !== $result['state'] && ! empty( $state['applied']['seen'] );
+		// Anything a person should know about brings the notice back.
+		$state['applied']['seen'] = ! in_array( $result['state'], array( 'applied', 'held', 'failed' ), true ) && ! empty( $state['applied']['seen'] );
 		$this->save_state( $state );
 
-		if ( $changes ) {
+		if ( 'applied' === $result['state'] ) {
 			/**
-			 * Fires after one item is switched to test mode on a copy.
+			 * Fires after one item is switched to test mode on a copy, and the plugin reads test mode back.
 			 *
 			 * @param string $id      Item id.
 			 * @param array  $changes Each change: option, path, had, old and new.
 			 */
 			do_action( 'axle_staging_guard_test_mode_applied', $id, $changes );
+		} elseif ( 'failed' === $result['state'] ) {
+			/**
+			 * Fires when a copy could not put a ticked item in test mode: the plugin itself still reads live.
+			 *
+			 * @param string $id      Item id.
+			 * @param array  $changes What was written anyway: option, path, had, old and new. Undo puts it back.
+			 */
+			do_action( 'axle_staging_guard_test_mode_failed', $id, $changes );
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Reads back what the plugin itself uses after a switch, and names the outcome.
+	 *
+	 * @param array $adapter Adapter definition.
+	 * @param bool  $changed Whether anything was written.
+	 * @return string applied, skipped (already in test mode), missing (not set up here), held (kept off this copy) or failed.
+	 */
+	private function verify( array $adapter, bool $changed ): string {
+		$mode = Adapters::mode( $adapter );
+
+		if ( 'test' === $mode ) {
+			return $changed ? 'applied' : 'skipped';
+		}
+
+		if ( 'missing' === $mode && ! $changed ) {
+			return 'missing';
+		}
+
+		return 'live' === $mode && ! empty( $adapter['hold'] ) ? 'held' : 'failed';
 	}
 
 	/**
@@ -357,11 +509,12 @@ final class Recipe implements Service {
 		$state = $this->state();
 		$item  = $this->applied()[ $id ] ?? null;
 
-		if ( ! is_array( $item ) || 'applied' !== ( $item['state'] ?? '' ) ) {
+		if ( ! is_array( $item ) || ! self::can_undo( (string) ( $item['state'] ?? '' ) ) ) {
 			return new \WP_Error( 'axle_staging_guard_test_mode_nothing_to_undo', __( 'Nothing was switched for that item on this copy, so there is nothing to undo.', 'axle-staging-guard' ), array( 'status' => 409 ) );
 		}
 
-		foreach ( array_reverse( (array) $item['changes'] ) as $change ) {
+		// A held item has no changes: undoing it lets the plugin back on this copy.
+		foreach ( array_reverse( (array) ( $item['changes'] ?? array() ) ) as $change ) {
 			$option = get_option( $change['option'] );
 			update_option(
 				$change['option'],
@@ -383,6 +536,16 @@ final class Recipe implements Service {
 	}
 
 	/**
+	 * Whether an item in this state has something to undo on this copy.
+	 *
+	 * @param string $state Item state.
+	 * @return bool
+	 */
+	private static function can_undo( string $state ): bool {
+		return in_array( $state, array( 'applied', 'failed', 'held' ), true );
+	}
+
+	/**
 	 * The adapters that are set up here and still in live mode, on a copy.
 	 *
 	 * @return array<string, string> Item id => label.
@@ -394,13 +557,200 @@ final class Recipe implements Service {
 			return $live;
 		}
 
+		$held = $this->held();
 		foreach ( Adapters::all() as $id => $adapter ) {
-			if ( Adapters::is_present( $adapter ) && ! Adapters::is_test( $adapter ) ) {
+			if ( ! isset( $held[ $id ] ) && 'live' === Adapters::mode( $adapter ) ) {
 				$live[ $id ] = $adapter['label'];
 			}
 		}
 
 		return $live;
+	}
+
+	/**
+	 * Items this copy tried to switch that the plugin still reads as live, on a copy.
+	 *
+	 * @return array<string, string> Item id => label.
+	 */
+	public function failed(): array {
+		$failed = array();
+
+		if ( ! $this->environment->is_guarded() ) {
+			return $failed;
+		}
+
+		foreach ( $this->applied() as $id => $item ) {
+			$adapter = Adapters::get( (string) $id );
+			if ( null !== $adapter && 'failed' === ( $item['state'] ?? '' ) && ! Adapters::is_test( $adapter ) ) {
+				$failed[ (string) $id ] = $adapter['label'];
+			}
+		}
+
+		return $failed;
+	}
+
+	/**
+	 * Test-mode values a copy wrote that are on the live site now.
+	 *
+	 * A copy's database pushed back to live (a host's "push to live", WP Staging
+	 * Pro, WP Migrate) brings the values the copy switched. Each one this copy
+	 * recorded is checked: it counts when the option still holds the test value
+	 * and the plugin itself reads test mode. A value someone changed since is left alone.
+	 *
+	 * @param bool $check_user Whether to leave out items the current user does not manage.
+	 * @return array<string, array{label: string, changes: array}> Item id => label and the changes still in place.
+	 */
+	public function leftovers( bool $check_user = true ): array {
+		$found = array();
+
+		if ( $this->environment->is_guarded() ) {
+			return $found;
+		}
+
+		foreach ( (array) ( $this->state()['applied']['items'] ?? array() ) as $id => $item ) {
+			$id      = (string) $id;
+			$adapter = Adapters::get( $id );
+
+			if ( null === $adapter || ! is_array( $item ) || ! in_array( $item['state'] ?? '', array( 'applied', 'failed' ), true ) ) {
+				continue;
+			}
+			if ( $check_user && ! Adapters::user_can( $id, $adapter ) ) {
+				continue;
+			}
+
+			$stuck = array();
+			foreach ( (array) ( $item['changes'] ?? array() ) as $change ) {
+				if ( ! is_array( $change ) || empty( $change['option'] ) ) {
+					continue;
+				}
+				$present = false;
+				$value   = Adapters::read( get_option( (string) $change['option'] ), (array) ( $change['path'] ?? array() ), $present );
+				if ( $present && Adapters::same( $value, $change['new'] ?? null ) ) {
+					$stuck[] = $change;
+				}
+			}
+
+			if ( $stuck && Adapters::is_test( $adapter ) ) {
+				$found[ $id ] = array(
+					'label'   => $adapter['label'],
+					'changes' => $stuck,
+				);
+			}
+		}
+
+		return $found;
+	}
+
+	/**
+	 * Puts the live values back for every test-mode value a copy left on the live site.
+	 *
+	 * Live only. Each value goes back to what the copy recorded before its switch
+	 * (or is removed when it did not exist). The copy's record of the item is
+	 * set aside, so the next copy switches it again, and Undo can bring it back
+	 * for ten minutes (filterable).
+	 *
+	 * @param bool $only_allowed Whether to touch only the items the current user manages. False for WP-CLI.
+	 * @return array{restored: string[], failed: string[]} Items put back, and items the plugin still reads as test mode.
+	 */
+	public function restore_live( bool $only_allowed = true ): array {
+		$result = array(
+			'restored' => array(),
+			'failed'   => array(),
+		);
+		$found  = $this->leftovers( $only_allowed );
+
+		if ( ! $found ) {
+			return $result;
+		}
+
+		$state = $this->state();
+		$undo  = array();
+
+		foreach ( $found as $id => $left ) {
+			foreach ( array_reverse( $left['changes'] ) as $change ) {
+				$option = get_option( (string) $change['option'] );
+				$path   = (array) $change['path'];
+				update_option( (string) $change['option'], ! empty( $change['had'] ) ? Adapters::write( $option, $path, $change['old'] ) : Adapters::remove( $option, $path ) );
+			}
+
+			$undo[ $id ] = array(
+				'record'  => $state['applied']['items'][ $id ],
+				'changes' => $left['changes'],
+			);
+			unset( $state['applied']['items'][ $id ] );
+
+			$adapter = Adapters::get( $id );
+			if ( null !== $adapter && Adapters::is_test( $adapter ) ) {
+				$result['failed'][] = $id;
+			} else {
+				$result['restored'][] = $id;
+			}
+		}
+
+		$state['restored'] = array(
+			'at'    => time(),
+			'items' => $undo,
+		);
+		$this->save_state( $state );
+
+		/**
+		 * Fires after a person puts back the live values of test-mode settings a copy left on the live site.
+		 *
+		 * @param string[] $items Item ids put back.
+		 * @param string[] $still Item ids the plugin still reads as test mode.
+		 */
+		do_action( 'axle_staging_guard_live_values_restored', $result['restored'], $result['failed'] );
+
+		return $result;
+	}
+
+	/**
+	 * How long Undo can put test values back on the live site after "Put the live values back".
+	 *
+	 * @return int Seconds.
+	 */
+	public function restore_undo_seconds(): int {
+		/**
+		 * Filters how long Undo can put test values back on the live site after "Put the live values back".
+		 *
+		 * @param int $seconds Default 600, ten minutes.
+		 */
+		return max( 0, (int) apply_filters( 'axle_staging_guard_live_values_undo_seconds', self::RESTORE_UNDO_SECONDS ) );
+	}
+
+	/**
+	 * Puts back the test values that the last restore_live() cleared, within the Undo window.
+	 *
+	 * @param bool $only_allowed Whether the current user must manage every item. False for WP-CLI.
+	 * @return true|\WP_Error
+	 */
+	public function undo_restore( bool $only_allowed = true ) {
+		$state    = $this->state();
+		$restored = $state['restored'];
+
+		if ( $this->environment->is_guarded() || empty( $restored['items'] ) || time() - (int) ( $restored['at'] ?? 0 ) > $this->restore_undo_seconds() ) {
+			return new \WP_Error( 'axle_staging_guard_test_mode_nothing_to_undo', __( 'There is nothing to undo any more.', 'axle-staging-guard' ), array( 'status' => 409 ) );
+		}
+
+		foreach ( array_keys( (array) $restored['items'] ) as $id ) {
+			$adapter = Adapters::get( (string) $id );
+			if ( $only_allowed && ( null === $adapter || ! Adapters::user_can( (string) $id, $adapter ) ) ) {
+				return new \WP_Error( 'axle_staging_guard_test_mode_not_allowed', __( 'Sorry, you are not allowed to change this item.', 'axle-staging-guard' ), array( 'status' => 403 ) );
+			}
+		}
+
+		foreach ( (array) $restored['items'] as $id => $item ) {
+			foreach ( (array) ( $item['changes'] ?? array() ) as $change ) {
+				$option = get_option( (string) $change['option'] );
+				update_option( (string) $change['option'], Adapters::write( $option, (array) $change['path'], $change['new'] ) );
+			}
+			$state['applied']['items'][ (string) $id ] = $item['record'];
+		}
+
+		$state['restored'] = array();
+		$this->save_state( $state );
+
+		return true;
 	}
 
 	/**
@@ -415,15 +765,16 @@ final class Recipe implements Service {
 		$rows   = array();
 		$ticked = $this->ticked();
 		$done   = $this->applied();
+		$held   = $this->held();
 
 		foreach ( Adapters::all() as $id => $adapter ) {
 			if ( $check_user && ! Adapters::user_can( $id, $adapter ) ) {
 				continue;
 			}
 
-			$present = Adapters::is_present( $adapter );
+			$mode    = Adapters::mode( $adapter );
 			$ticked_ = in_array( $id, $ticked, true );
-			if ( ! $present && ! $ticked_ ) {
+			if ( 'missing' === $mode && ! $ticked_ ) {
 				continue;
 			}
 
@@ -432,7 +783,8 @@ final class Recipe implements Service {
 				'label'  => $adapter['label'],
 				'note'   => $adapter['note'],
 				'ticked' => $ticked_,
-				'mode'   => ! $present ? 'missing' : ( Adapters::is_test( $adapter ) ? 'test' : 'live' ),
+				// "off": still on its live account, and kept off this copy.
+				'mode'   => isset( $held[ $id ] ) ? 'off' : $mode,
 				'state'  => $done[ $id ]['state'] ?? ( $ticked_ && $this->environment->is_guarded() ? 'pending' : 'none' ),
 			);
 		}
@@ -459,7 +811,7 @@ final class Recipe implements Service {
 	 */
 	public function undo_link( string $id ): string {
 		$adapter = Adapters::get( $id );
-		if ( null === $adapter || ! Adapters::user_can( $id, $adapter ) || 'applied' !== ( $this->applied()[ $id ]['state'] ?? '' ) ) {
+		if ( null === $adapter || ! Adapters::user_can( $id, $adapter ) || ! self::can_undo( (string) ( $this->applied()[ $id ]['state'] ?? '' ) ) ) {
 			return '';
 		}
 
@@ -500,14 +852,22 @@ final class Recipe implements Service {
 			return;
 		}
 
-		$lines = array();
+		$lines  = array();
+		$failed = false;
+		$words  = array(
+			'applied' => '',
+			'held'    => __( 'off on this copy, because its live account is connected', 'axle-staging-guard' ),
+			'failed'  => __( 'not in test mode: the plugin still reads live settings', 'axle-staging-guard' ),
+		);
 		foreach ( $this->applied() as $id => $item ) {
 			$adapter = Adapters::get( (string) $id );
-			if ( null === $adapter || 'applied' !== ( $item['state'] ?? '' ) || ! Adapters::user_can( (string) $id, $adapter ) ) {
+			$status  = (string) ( $item['state'] ?? '' );
+			if ( null === $adapter || ! isset( $words[ $status ] ) || ! Adapters::user_can( (string) $id, $adapter ) ) {
 				continue;
 			}
+			$failed  = $failed || 'failed' === $status;
 			$undo    = $this->undo_link( (string) $id );
-			$lines[] = '<li>' . esc_html( $adapter['label'] ) . ( '' !== $undo ? ' &middot; ' . $undo : '' ) . '</li>';
+			$lines[] = '<li>' . esc_html( '' === $words[ $status ] ? $adapter['label'] : $adapter['label'] . ': ' . $words[ $status ] ) . ( '' !== $undo ? ' &middot; ' . $undo : '' ) . '</li>';
 		}
 
 		if ( ! $lines ) {
@@ -515,8 +875,9 @@ final class Recipe implements Service {
 		}
 
 		printf(
-			'<div class="notice notice-warning is-dismissible axle-sg-notice axle-sg-test-mode-notice" role="status"><p><strong>%1$s</strong> %2$s</p><ul class="ul-disc">%3$s</ul><p><a href="%4$s" class="button">%5$s</a></p></div>',
-			esc_html__( 'This copy was switched to test mode.', 'axle-staging-guard' ),
+			'<div class="notice notice-%1$s is-dismissible axle-sg-notice axle-sg-test-mode-notice" role="status"><p><strong>%2$s</strong> %3$s</p><ul class="ul-disc">%4$s</ul><p><a href="%5$s" class="button">%6$s</a></p></div>',
+			esc_attr( $failed ? 'error' : 'warning' ),
+			esc_html( $failed ? __( 'Test mode could not be confirmed on this copy.', 'axle-staging-guard' ) : __( 'This copy was switched to test mode.', 'axle-staging-guard' ) ),
 			esc_html__( 'The first request on this copy changed these settings, as ticked on the live site:', 'axle-staging-guard' ),
 			wp_kses( implode( '', $lines ), Html::allowed() ),
 			esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=' . self::DISMISS_ACTION ), self::DISMISS_ACTION ) ),
