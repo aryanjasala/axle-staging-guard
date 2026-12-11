@@ -3,26 +3,29 @@
  *
  * Everything works without this file: the confirm steps are simply shown, and
  * the copy buttons are hidden (the address is in a field that can be selected).
+ *
+ * @param {Object}   wp       The WordPress script globals.
+ * @param {Document} document The page.
  */
 ( function ( wp, document ) {
 	'use strict';
 
-	var __ = wp.i18n.__;
-	var speak = wp.a11y.speak;
+	const __ = wp.i18n.__;
+	const speak = wp.a11y.speak;
 
 	/**
 	 * Applies a filter later scripts can hook, read lazily so they can load after this one.
+	 * Any arguments after `value` are passed on to the callbacks.
 	 *
 	 * @param {string} name  Filter name, without the namespace.
 	 * @param {*}      value Value.
-	 * @param {...*}   args  Extra arguments.
 	 * @return {*} The filtered value.
 	 */
 	function filter( name, value ) {
 		if ( ! wp.hooks || ! wp.hooks.applyFilters ) {
 			return value;
 		}
-		var args = Array.prototype.slice.call( arguments, 2 );
+		const args = Array.prototype.slice.call( arguments, 2 );
 		return wp.hooks.applyFilters.apply( wp.hooks, [ 'axle_staging_guard.' + name, value ].concat( args ) );
 	}
 
@@ -35,9 +38,9 @@
 
 	// Confirm steps: hidden until asked for, and focus moves into them and back.
 	document.querySelectorAll( '.axle-sg-confirm-form' ).forEach( function ( form ) {
-		var opener = form.querySelector( '.axle-sg-confirm-open' );
-		var step = form.querySelector( '.axle-sg-confirm' );
-		var cancel = form.querySelector( '.axle-sg-confirm-cancel' );
+		const opener = form.querySelector( '.axle-sg-confirm-open' );
+		const step = form.querySelector( '.axle-sg-confirm' );
+		const cancel = form.querySelector( '.axle-sg-confirm-cancel' );
 
 		if ( ! opener || ! step || ! cancel ) {
 			return;
@@ -58,7 +61,7 @@
 		opener.addEventListener( 'click', function () {
 			step.hidden = false;
 			opener.setAttribute( 'aria-expanded', 'true' );
-			var first = step.querySelector( 'button' );
+			const first = step.querySelector( 'button' );
 			if ( first ) {
 				first.focus();
 			}
@@ -77,7 +80,7 @@
 
 	// Copy buttons.
 	document.querySelectorAll( '.axle-sg-copy' ).forEach( function ( button ) {
-		var source = document.querySelector( button.getAttribute( 'data-axle-sg-copy' ) );
+		const source = document.querySelector( button.getAttribute( 'data-axle-sg-copy' ) );
 
 		if ( ! source ) {
 			return;
@@ -94,7 +97,7 @@
 				try {
 					document.execCommand( 'copy' );
 					done();
-				} catch ( error ) {
+				} catch {
 					announce( __( 'Could not copy. Select the link and copy it by hand.', 'axle-staging-guard' ) );
 				}
 			}
@@ -109,7 +112,7 @@
 
 	// Say what happened after an action, for people who cannot see the notice appear.
 	document.querySelectorAll( '.axle-sg-notice' ).forEach( function ( notice ) {
-		var text = notice.querySelector( 'p' );
+		const text = notice.querySelector( 'p' );
 		if ( text ) {
 			announce( text.textContent.replace( /\s+/g, ' ' ).trim() );
 		}
