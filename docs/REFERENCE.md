@@ -104,6 +104,14 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_live_values_undo_seconds` | filter | `( int $seconds )`. How long Undo can put test values back on the live site after "Put the live values back". Default 600 |
 | `axle_staging_guard_live_values_restored` | action | `( string[] $items, string[] $still )`. On the live site, a person put back the live values of settings a copy left there. `$items` holds test-mode item ids, `search-engines`, `password-gate` and `held-tasks`. `$still` lists items the plugin still reads as test mode |
 | `axle_staging_guard_staging_values_found` | action | `( array $found )`. On the first request on the live site after a copy's database came back to it. Finding id => `label`, `kind` (`test`, `mail`, `search`, `gate`, `held`), `now`, `back`, `restorable` and `how`. Fires once per push, for an alert or a log |
+| `axle_staging_guard_baseline_taken` | action | `( array $record )`. A copy took its starting point on its first request: when, option and role hashes, plugin versions, active plugins and the theme. No option value is in it |
+| `axle_staging_guard_changes_ignored_options` | filter | `( string[] $patterns )`. Option names the comparison leaves out, `*` matches any run of characters. Default: transients, cron, active plugins, caches, locks and this plugin's own options |
+| `axle_staging_guard_changes_option_limit` | filter | `( int $limit )`. Most option rows the record and the comparison read. Default 20000, between 100 and 100000 |
+| `axle_staging_guard_changes_secret_pattern` | filter | `( string $pattern )`. A regular expression. An option whose name matches is listed without its value and left out of the script. An invalid pattern hides every value |
+| `axle_staging_guard_changes_post_types` | filter | `( string[] $types )`. Post types checked for edits. Default every type with an admin screen and the Site Editor types |
+| `axle_staging_guard_changes_content_limit` | filter | `( int $limit )`. Most edited posts listed. Default 100, between 1 and 500 |
+| `axle_staging_guard_changes_report` | filter | `( array $report )`. The finished report: `since`, `options`, `plugins`, `theme`, `roles` and `content` |
+| `axle_staging_guard_changes_script_lines` | filter | `( string[] $lines, array $report )`. The lines of the script for the live site |
 | `axle_staging_guard_test_mode_finished` | action | `( string[] $items )`. A copy finished switching its ticked items |
 | `axle_staging_guard_test_mode_undone` | action | `( string $id )`. A person put an item back to what it was |
 | `axle_staging_guard_cron_protected_hooks` | filter | `( string[] $hooks )`. Scheduled hooks that are never held. Remove one to allow holding it. Names starting `wp_privacy_` or `recovery_mode_` are protected as well |
@@ -147,6 +155,7 @@ They only read. Nothing that changes a setting, sends email, clears a list, hold
 | `axle-staging-guard/get-environment` | Production, staging, development or local, how that was decided, and what happens to email, outgoing requests and search engines. An agent should ask this before sending email, calling an outside service, importing data or changing settings | `edit_posts`. Where redirected email goes is only shown with the Axle Staging Guard capability |
 | `axle-staging-guard/test-url` | Says what would happen to a request to `url`: allowed, logged or blocked, and why. Sends and records nothing | the Axle Staging Guard capability |
 | `axle-staging-guard/get-gate` | Whether the password gate is on, whether a password is set, the open IPs and paths, and how many share links work. No link names or addresses | the Axle Staging Guard capability |
+| `axle-staging-guard/get-changes` | What changed on this copy since its first request: option names (no values, secrets marked), plugins, the theme, roles and edited posts the caller can edit. Empty on the live site | the Axle Staging Guard capability, and `edit_post` for each post |
 | `axle-staging-guard/list-held-tasks` | The hooks held on this copy and the runs held recently, with a summary of their arguments, never the values. Input: `limit` | the Axle Staging Guard capability |
 | `axle-staging-guard/list-test-mode` | The items that can be put in test mode, whether each is ticked, in test or live mode, and what happened on this copy. Only items the caller manages | the Axle Staging Guard capability, and the plugin's own capability per item |
 
@@ -176,6 +185,9 @@ wp axle-staging-guard test-mode untick <id>...
 wp axle-staging-guard test-mode run                 # switch the ticked items now, on this copy (refused on live)
 wp axle-staging-guard test-mode undo <id>           # put one item back to what it was
 wp axle-staging-guard test-mode restore-live        # on the live site: put back the live values of everything a copy left here (refused on copies)
+wp axle-staging-guard changes list [--type=option|plugin|theme|role|content] [--format=table|csv|json|ids|count]  # what changed on this copy
+wp axle-staging-guard changes script                # WP-CLI commands for the live site, to read and run by hand
+wp axle-staging-guard changes start-over [--yes]    # count changes from now
 
 wp axle-staging-guard hold list [--format=table|csv|json|ids|count]      # every scheduled task and whether it is held
 wp axle-staging-guard hold add <hook>...
@@ -267,6 +279,21 @@ add_filter( 'axle_staging_guard_test_mode_adapters', function ( array $adapters 
 } );
 ```
 
+## What changed on this copy
+
+On its first request a copy takes a starting point: a short hash of every option row, the plugins with their versions and which are active, the theme and a hash of each role's capabilities. No option value is stored. A fresh copy of the live site, or a database moved to another address, takes a new one. The live site never takes one.
+
+**Tools > Staging Guard > Changes** compares the copy as it is now with that point:
+
+- **Settings** added, changed or removed. Caches, counters, locks and this plugin's own options are left out (`axle_staging_guard_changes_ignored_options`). A setting the test-mode recipe switched is marked. Plain values are shown. A name that looks like a key, token, password or salt is listed by name only.
+- **Plugins** added, removed, updated, activated or deactivated, and a changed theme.
+- **Roles** added, removed or with other capabilities.
+- **Content and Site Editor**: posts, pages, templates, template parts, navigation and styles edited since the starting point. Only posts the current user can edit are listed.
+
+**Taking it to the live site.** The tab writes the settings and plugin switches as WP-CLI commands (`wp option update`, `wp plugin activate`). Secrets, content, Site Editor items, role capabilities and plugin installs are comments for a person to carry by hand. Nothing is applied from the screen: read the script, then run it on the live site. `wp axle-staging-guard changes script` prints the same text.
+
+"Start over" clears the list after a confirm step. It changes nothing on the site.
+
 ## Scheduled tasks
 
 On **Tools > Staging Guard > Scheduled tasks**, every WP-Cron task and every hook with pending Action Scheduler actions is listed with its owner (the plugin or theme that registered it, when that can be traced), its next run, how often it repeats or how many actions wait, and a summary of its arguments. Tick the tasks to hold on this copy and save.
@@ -332,6 +359,7 @@ Everything else is left to the allowlist on purpose: other private network addre
 | `axle_sg_held` posts (private) | One per held run: task name, when it was due, owner and a summary of its arguments. Deleted after 7 days, and never more than 1,000 |
 | Settings option, gate keys | The password hash, the signing secret, the allowed IPs and paths, and the share links: name, dates, visits and who made it. Links expired for 30 days are removed |
 | `axle_sg_gate_fail_*` transients | Wrong password counters, under a hash of the address, for 15 minutes |
+| `axle_staging_guard_baseline` option (not autoloaded) | A copy's starting point: when it was taken, a 12 character hash for each option, plugin versions, active plugins, the theme and a hash for each role. No option value. Removed on uninstall |
 | Settings option, push keys | A copy's stamp (time and a domain hash), the live site's note of its switches (each plugin's test-mode value, `blog_public`, the gate switch and the held list, never a key), what the last push brought and the Undo record |
 | `axle_sg_live_values_noted` transient | That the live site noted its values today |
 

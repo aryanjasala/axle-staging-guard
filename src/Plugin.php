@@ -8,8 +8,12 @@
 namespace AryanX\Axle\StagingGuard;
 
 use AryanX\Axle\StagingGuard\Admin\AdminBar;
+use AryanX\Axle\StagingGuard\Admin\ChangesTab;
 use AryanX\Axle\StagingGuard\Admin\LockNotice;
 use AryanX\Axle\StagingGuard\Admin\SettingsPage;
+use AryanX\Axle\StagingGuard\Changes\Baseline;
+use AryanX\Axle\StagingGuard\Changes\Report;
+use AryanX\Axle\StagingGuard\Cli\ChangesCommand;
 use AryanX\Axle\StagingGuard\Cli\Command;
 use AryanX\Axle\StagingGuard\Cli\GateCommand;
 use AryanX\Axle\StagingGuard\Cli\HoldCommand;
@@ -104,6 +108,20 @@ final class Plugin {
 	private PushCheck $push;
 
 	/**
+	 * The starting point of a copy.
+	 *
+	 * @var Baseline
+	 */
+	private Baseline $baseline;
+
+	/**
+	 * What changed on a copy since its starting point.
+	 *
+	 * @var Report
+	 */
+	private Report $changes;
+
+	/**
 	 * Runs once when the plugin is activated.
 	 *
 	 * A fresh install starts with outgoing requests set to "log only": nothing
@@ -149,6 +167,8 @@ final class Plugin {
 		$this->hold        = new Hold( $this->settings, new Tasks( $this->settings ), new CronLog( $this->mail->log() ) );
 		$this->test_mode   = new Recipe( $this->settings, $this->environment );
 		$this->push        = new PushCheck( $this->settings, $this->environment, $this->test_mode, $this->hold->tasks() );
+		$this->baseline    = new Baseline( $this->environment );
+		$this->changes     = new Report( $this->baseline, $this->test_mode );
 	}
 
 	/**
@@ -171,10 +191,10 @@ final class Plugin {
 			$this->gate->links(),
 			// Stamps every copy on its first request, and on the live site catches a copy's database that came back.
 			$this->push,
-			new SettingsPage( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push ),
+			new SettingsPage( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push, new ChangesTab( $this->environment, $this->changes ) ),
 			new SiteHealth( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push ),
 			new LockNotice( $this->environment ),
-			new Abilities( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode ),
+			new Abilities( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->changes ),
 		);
 
 		if ( $this->environment->is_guarded() ) {
@@ -183,6 +203,8 @@ final class Plugin {
 			$services[] = $this->hold;
 			// Switches the ticked items to test mode on the first request on this copy. Never registered on the live site.
 			$services[] = $this->test_mode;
+			// Notes the copy's settings, plugins and roles on its first request, before the recipe above changes anything. Never registered on the live site.
+			$services[] = $this->baseline;
 			// Registered while guarded only. The gate then checks the switch and the password itself.
 			if ( $this->settings->get( 'gate_enabled' ) || has_filter( 'axle_staging_guard_gate_enabled' ) ) {
 				$services[] = $this->gate;
@@ -205,6 +227,7 @@ final class Plugin {
 			\WP_CLI::add_command( 'axle-staging-guard gate', new GateCommand( $this->settings, $this->gate ) );
 			\WP_CLI::add_command( 'axle-staging-guard gate link', new LinkCommand( $this->gate ) );
 			\WP_CLI::add_command( 'axle-staging-guard hold', new HoldCommand( $this->settings, $this->hold ) );
+			\WP_CLI::add_command( 'axle-staging-guard changes', new ChangesCommand( $this->environment, $this->changes ) );
 			\WP_CLI::add_command( 'axle-staging-guard test-mode', new TestModeCommand( $this->test_mode, $this->environment, $this->push ) );
 		}
 	}
