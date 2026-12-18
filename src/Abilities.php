@@ -8,6 +8,7 @@
 namespace AryanX\Axle\StagingGuard;
 
 use AryanX\Axle\StagingGuard\Admin\SettingsPage;
+use AryanX\Axle\StagingGuard\Changes\Report;
 use AryanX\Axle\StagingGuard\Cron\Hold;
 use AryanX\Axle\StagingGuard\Gate\Gate;
 use AryanX\Axle\StagingGuard\Http\Guard as HttpGuard;
@@ -83,6 +84,13 @@ final class Abilities implements Service {
 	private Recipe $test_mode;
 
 	/**
+	 * What changed on this copy.
+	 *
+	 * @var Report
+	 */
+	private Report $changes;
+
+	/**
 	 * Sets up the abilities.
 	 *
 	 * @param Settings    $settings    Saved settings.
@@ -92,8 +100,9 @@ final class Abilities implements Service {
 	 * @param Gate        $gate        The password gate.
 	 * @param Hold        $hold        Holds scheduled tasks.
 	 * @param Recipe      $test_mode   The test-mode recipe.
+	 * @param Report      $changes     What changed on this copy.
 	 */
-	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode ) {
+	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode, Report $changes ) {
 		$this->settings    = $settings;
 		$this->environment = $environment;
 		$this->mail        = $mail;
@@ -101,6 +110,7 @@ final class Abilities implements Service {
 		$this->gate        = $gate;
 		$this->hold        = $hold;
 		$this->test_mode   = $test_mode;
+		$this->changes     = $changes;
 	}
 
 	/**
@@ -243,6 +253,44 @@ final class Abilities implements Service {
 				),
 			),
 			array( $this, 'get_gate' ),
+			$can_manage,
+			array(
+				'readonly'   => true,
+				'idempotent' => true,
+			)
+		);
+
+		$this->ability(
+			'get-changes',
+			__( 'Get what changed on this copy', 'axle-staging-guard' ),
+			__( 'The settings, plugins, theme, roles and edited posts that changed on this copy since its first request. Setting values are left out. Names that look like secrets are marked hidden. Empty on the live site.', 'axle-staging-guard' ),
+			array(),
+			array(
+				'type'       => 'object',
+				'properties' => array(
+					'tracked' => array( 'type' => 'boolean' ),
+					'since'   => array( 'type' => 'string' ),
+					'total'   => array( 'type' => 'integer' ),
+					'options' => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'object' ),
+					),
+					'plugins' => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'object' ),
+					),
+					'theme'   => array( 'type' => array( 'object', 'null' ) ),
+					'roles'   => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'object' ),
+					),
+					'content' => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'object' ),
+					),
+				),
+			),
+			array( $this, 'get_changes' ),
 			$can_manage,
 			array(
 				'readonly'   => true,
@@ -408,6 +456,59 @@ final class Abilities implements Service {
 						return $this->gate->links()->is_active( $link );
 					}
 				)
+			),
+		);
+	}
+
+	/**
+	 * Ability: what changed on this copy. No option values.
+	 *
+	 * @return array
+	 */
+	public function get_changes(): array {
+		$report = $this->environment->is_guarded() ? $this->changes->compute() : array();
+
+		if ( ! $report ) {
+			return array(
+				'tracked' => false,
+				'since'   => '',
+				'total'   => 0,
+				'options' => array(),
+				'plugins' => array(),
+				'theme'   => null,
+				'roles'   => array(),
+				'content' => array(),
+			);
+		}
+
+		return array(
+			'tracked' => true,
+			'since'   => gmdate( 'c', (int) $report['since'] ),
+			'total'   => Report::count( $report ),
+			'options' => array_map(
+				static function ( array $row ): array {
+					return array(
+						'name'   => $row['name'],
+						'change' => $row['change'],
+						'secret' => $row['secret'],
+					);
+				},
+				$report['options']
+			),
+			'plugins' => $report['plugins'],
+			'theme'   => $report['theme'],
+			'roles'   => $report['roles'],
+			'content' => array_map(
+				static function ( array $row ): array {
+					return array(
+						'id'          => $row['id'],
+						'title'       => $row['title'],
+						'type'        => $row['type'],
+						'site_editor' => $row['site_editor'],
+						'modified'    => gmdate( 'c', $row['modified'] ),
+					);
+				},
+				$report['content']
 			),
 		);
 	}

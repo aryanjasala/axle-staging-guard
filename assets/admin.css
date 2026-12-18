@@ -166,3 +166,13 @@
 .axle-sg-test-results .axle-sg-button-form {
 	margin-top: 12px;
 }
+
+.axle-sg-changes__list {
+	margin: 0;
+	padding-inline-start: 1.5em;
+	list-style: disc;
+}
+
+.axle-sg-changes__list li {
+	margin: 0 0 6px;
+}

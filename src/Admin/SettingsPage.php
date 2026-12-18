@@ -109,6 +109,13 @@ final class SettingsPage implements Service {
 	private PushCheck $push;
 
 	/**
+	 * The Changes tab.
+	 *
+	 * @var ChangesTab
+	 */
+	private ChangesTab $changes_tab;
+
+	/**
 	 * Sets up the screen.
 	 *
 	 * @param Settings    $settings    Saved settings.
@@ -119,8 +126,9 @@ final class SettingsPage implements Service {
 	 * @param Hold        $hold        Holds scheduled tasks.
 	 * @param Recipe      $test_mode   The test-mode recipe.
 	 * @param PushCheck   $push        Catches a staging database pushed to the live site.
+	 * @param ChangesTab  $changes_tab The Changes tab.
 	 */
-	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode, PushCheck $push ) {
+	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode, PushCheck $push, ChangesTab $changes_tab ) {
 		$this->settings    = $settings;
 		$this->environment = $environment;
 		$this->mail        = $mail;
@@ -131,6 +139,7 @@ final class SettingsPage implements Service {
 		$this->push        = $push;
 		$this->gate_tab    = new GateTab( $settings, $environment, $gate );
 		$this->tasks_tab   = new TasksTab( $settings, $environment, $hold );
+		$this->changes_tab = $changes_tab;
 	}
 
 	/**
@@ -142,6 +151,7 @@ final class SettingsPage implements Service {
 		add_action( 'admin_post_' . self::UNDO_ACTION, array( $this, 'handle_undo' ) );
 		$this->gate_tab->register();
 		$this->tasks_tab->register();
+		$this->changes_tab->register();
 		add_filter( 'plugin_action_links_' . plugin_basename( PLUGIN_FILE ), array( $this, 'add_settings_link' ) );
 	}
 
@@ -182,14 +192,14 @@ final class SettingsPage implements Service {
 	}
 
 	/**
-	 * The tab being shown: settings, gate, tasks or logs.
+	 * The tab being shown: settings, gate, tasks, changes or logs.
 	 *
 	 * @return string
 	 */
 	private function current_tab(): string {
 		$tab = Request::key( 'tab' );
 
-		return in_array( $tab, array( 'settings', 'gate', 'tasks', 'logs' ), true ) ? $tab : 'settings';
+		return in_array( $tab, array( 'settings', 'gate', 'tasks', 'changes', 'logs' ), true ) ? $tab : 'settings';
 	}
 
 	/**
@@ -203,6 +213,10 @@ final class SettingsPage implements Service {
 
 			case 'tasks':
 				AxleUi::help_tabs( TasksTab::help() );
+				return;
+
+			case 'changes':
+				AxleUi::help_tabs( ChangesTab::help() );
 				return;
 
 			case 'logs':
@@ -301,6 +315,7 @@ final class SettingsPage implements Service {
 					'settings' => __( 'Guards', 'axle-staging-guard' ),
 					'gate'     => __( 'Password gate', 'axle-staging-guard' ),
 					'tasks'    => __( 'Scheduled tasks', 'axle-staging-guard' ),
+					'changes'  => __( 'Changes', 'axle-staging-guard' ),
 					'logs'     => __( 'Logs', 'axle-staging-guard' ),
 				);
 				foreach ( $tabs as $slug => $label ) {
@@ -326,6 +341,8 @@ final class SettingsPage implements Service {
 				$this->gate_tab->render();
 			} elseif ( 'tasks' === $tab ) {
 				$this->tasks_tab->render();
+			} elseif ( 'changes' === $tab ) {
+				$this->changes_tab->render();
 			} elseif ( 'logs' === $tab ) {
 				$this->render_logs_tab();
 			} else {
