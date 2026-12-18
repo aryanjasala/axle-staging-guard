@@ -106,7 +106,7 @@ test.describe( 'Round 3', () => {
 		await page.goto( '/wp-admin/tools.php?page=axle-staging-guard' );
 		await expect( page.getByRole( 'button', { name: /^Save/ } ) ).toHaveCount( 1 );
 		await expect( page.getByRole( 'link', { name: 'Logs' } ).first() ).toBeVisible();
-		await expect( page.locator( '.nav-tab' ) ).toHaveCount( 4 );
+		await expect( page.locator( '.nav-tab' ) ).toHaveCount( 5 );
 		await expect( page.locator( '#axle-sg-test-url, #axle-sg-test-to, .axle-sg-log' ) ).toHaveCount( 0 );
 
 		await page.goto( '/wp-admin/tools.php?page=axle-staging-guard&tab=logs' );

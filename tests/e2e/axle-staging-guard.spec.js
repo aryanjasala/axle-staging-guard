@@ -197,6 +197,7 @@ test.describe( 'Axle Staging Guard', () => {
 
 		const listed = await rest( 'GET', '/wp-abilities/v1/abilities?category=axle-staging-guard' );
 		expect( listed.body.map( ( ability ) => ability.name ).sort() ).toEqual( [
+			'axle-staging-guard/get-changes',
 			'axle-staging-guard/get-environment',
 			'axle-staging-guard/get-gate',
 			'axle-staging-guard/list-held-tasks',

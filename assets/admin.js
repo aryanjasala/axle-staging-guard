@@ -88,7 +88,7 @@
 
 		button.addEventListener( 'click', function () {
 			function done() {
-				announce( filter( 'copiedMessage', __( 'Link copied.', 'axle-staging-guard' ), source.value ) );
+				announce( filter( 'copiedMessage', button.getAttribute( 'data-axle-sg-copied' ) || __( 'Link copied.', 'axle-staging-guard' ), source.value ) );
 			}
 
 			function fallback() {
@@ -98,7 +98,7 @@
 					document.execCommand( 'copy' );
 					done();
 				} catch {
-					announce( __( 'Could not copy. Select the link and copy it by hand.', 'axle-staging-guard' ) );
+					announce( __( 'Could not copy. Select the text and copy it by hand.', 'axle-staging-guard' ) );
 				}
 			}
 
