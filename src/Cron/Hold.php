@@ -229,7 +229,7 @@ final class Hold implements Service {
 				foreach ( (array) $instances as $event ) {
 					$this->cli_events[ (string) $hook ][] = array(
 						'time'    => (int) $timestamp,
-						'args'    => (array) ( $event['args'] ?? array() ),
+						'args'    => $event['args'],
 						'repeats' => ! empty( $event['schedule'] ),
 					);
 				}
