@@ -1,13 +1,15 @@
 # Reference
 
-## How a copy is classified
+## Classifying a copy
 
-1. **`WP_ENVIRONMENT_TYPE`**, from wp-config.php or the server environment, when it is set. `production` turns the guards off; `staging`, `development` and `local` turn them on.
+1. **`WP_ENVIRONMENT_TYPE`**, from wp-config.php or the server environment, when it is set. `staging`, `development` and `local` turn the guards on. `production` turns them off, unless the production hosts or the lock below say this domain is not the live one: a host's "clone site" and a backup restored on another server copy wp-config.php too, so its `production` proves nothing on a copy. The `axle_staging_guard_production_constant_wins` filter lets the constant win, for setups where every copy sets its own.
 2. Otherwise **`AXLE_STAGING_GUARD_PRODUCTION_HOSTS`**, a list of the live site's domains. A domain on the list is production, anything else is staging. This is the most reliable option when the live site answers on several domains, and on multisite networks with mapped domains.
 3. Otherwise the **production lock**, set on the live site from **Tools > Staging Guard** or with `wp axle-staging-guard lock-production`. It stores `sha256( 'axle-staging-guard|' . <live domain> )`. Any copy whose Site Address domain hashes differently is staging. Search-replace rewrites domain names in the database but not their hashes, so the lock survives a database copy. `www.example.com` and `example.com` count as the same domain.
 4. With none of these, WordPress assumes production and the plugin stays off.
 
-When the lock is what makes a copy staging, every admin screen shows a warning until each admin dismisses it for that domain, and Site Health lists it as recommended. That is right on a real staging copy, and it is the only sign you would get if the live site's own address changed. Setting `WP_ENVIRONMENT_TYPE` on staging copies makes it explicit and removes the warning.
+On a live site where `WP_ENVIRONMENT_TYPE` says production and neither the lock nor the hosts constant is set, Site Health recommends setting the lock as well, and the lock card is shown on Tools > Staging Guard.
+
+When the lock is what makes a copy staging, the admin bar on every screen is coloured and labelled, Tools > Staging Guard shows a warning until each admin dismisses it for that domain, and Site Health lists it as recommended. That is right on a real staging copy, and it is the only sign you would get if the live site's own address changed. Setting `WP_ENVIRONMENT_TYPE` on staging copies makes it explicit and removes the warning.
 
 ## Constants
 
@@ -20,6 +22,7 @@ When the lock is what makes a copy staging, every admin screen shows a warning u
 | `AXLE_STAGING_GUARD_HTTP_ALLOWED_HOSTS` | hosts, comma or space separated, `*.example.com` for subdomains | Hosts that always go through, on top of the built-in ones |
 | `AXLE_STAGING_GUARD_HTTP_BLOCKED_HOSTS` | hosts, same format | Hosts that are always blocked, in every mode |
 | `AXLE_STAGING_GUARD_PRODUCTION_HOSTS` | domains, comma separated, with a port if they need one | The live site's domains. Decides production or staging before the lock |
+| `AXLE_STAGING_GUARD_TRUSTED_PROXIES` | addresses and CIDR ranges, comma separated | A CDN or load balancer in front of the site. The password gate then reads the visitor's address from `X-Forwarded-For` |
 | `AXLE_STAGING_GUARD_KEEP_BODIES` | `true`, `false` | Whether the log keeps message bodies |
 | `AXLE_STAGING_GUARD_NOINDEX` | `true`, `false` | Whether staging copies are hidden from search engines |
 | `AXLE_STAGING_GUARD_LOG_DAYS` | a number | Days a stopped email or request stays in its list. Default 7 |
@@ -56,14 +59,20 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_http_logged` | action | `( array $entry )`. A request went through in log only mode and was recorded |
 | `axle_staging_guard_production_locked` | action | `( string $domain )`. The production lock was set on this domain |
 | `axle_staging_guard_production_unlocked` | action | The production lock was removed |
-| `axle_staging_guard_settings_saved` | action | `( array $new, array $old )`. Settings were saved, from the screen, WP-CLI or an ability. The gate's password hash and secret are left out |
+| `axle_staging_guard_settings_saved` | action | `( array $new, array $old )`. Settings were saved, from the screen or WP-CLI. The gate's password hash and secret are left out |
 | `axle_staging_guard_log_cleared` | action | `( string $list, int $removed )`. A list was cleared by hand: `mail`, `http` or `held` |
 | `axle_staging_guard_gate_enabled` | filter | `( bool $on )`. Whether the password gate is on. It cannot turn the gate on for the live site |
 | `axle_staging_guard_gate_allow_request` | filter | `( bool $allowed, string $reason, string $path )`. Let a request past the gate. `$reason` is `user`, `ip`, `path`, `loopback`, `session`, `link` or empty. `loopback` is a signed request from this same site, made with `AxleUi::loopback_headers()`: it passes the gate and nothing else |
 | `axle_staging_guard_gate_user_allowed` | filter | `( bool $allowed, WP_User $user )`. Whether a logged-in user skips the gate. Default true for every logged-in user |
 | `axle_staging_guard_gate_bypass_paths` | filter | `( string[] $paths )`. Paths that skip the gate. `*` matches anything. REST routes are matched as `/wp-json/<route>` |
 | `axle_staging_guard_gate_allowed_ips` | filter | `( string[] $ips )`. Addresses and CIDR ranges that skip the gate |
-| `axle_staging_guard_gate_client_ip` | filter | `( string $ip )`. The visitor's address. Only `REMOTE_ADDR` is trusted, so behind a proxy or CDN return the real one here |
+| `axle_staging_guard_gate_client_ip` | filter | `( string $ip, string $remote )`. The visitor's address, worked out from `REMOTE_ADDR` and the trusted proxies. `$remote` is `REMOTE_ADDR` |
+| `axle_staging_guard_trusted_proxies` | filter | `( string[] $proxies )`. Addresses and CIDR ranges of a CDN or load balancer whose `X-Forwarded-For` is believed. Default from `AXLE_STAGING_GUARD_TRUSTED_PROXIES`, or none |
+| `axle_staging_guard_gate_forwarded_header` | filter | `( string $header )`. The header a trusted proxy puts the visitor's address in. Default `X-Forwarded-For`, read from the right |
+| `axle_staging_guard_gate_ipv6_block` | filter | `( int $bits )`. Leading bits of an IPv6 address that count as one visitor for the lockout. Default 64, between 32 and 128 |
+| `axle_staging_guard_gate_content_query_vars` | filter | `( string[] $vars )`. Query fields that stop an open path from opening the page. Default WordPress's public query vars, including the ones plugins add, without `paged`, `page` and `cpage` |
+| `axle_staging_guard_production_constant_wins` | filter | `( bool $wins )`. Whether `WP_ENVIRONMENT_TYPE` set to production wins over the production hosts and the lock. Default false |
+| `axle_staging_guard_held_actions_listed` | filter | `( int $count )`. How many due actions of each held Action Scheduler hook are listed at a time. Default 20 |
 | `axle_staging_guard_gate_cookie_name` | filter | `( string $name )`. Name of the cookie that remembers a visitor |
 | `axle_staging_guard_gate_session_hours` | filter | `( int $hours )`. How long a correct password keeps a visitor in. Default 12, between 1 and 720 |
 | `axle_staging_guard_gate_max_attempts` | filter | `( int $attempts )`. Wrong passwords per IP address before a lockout. Default 5 |
@@ -87,10 +96,22 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_gate_link_used` | action | `( array $link )`. Someone got in with a share link |
 | `axle_staging_guard_gate_link_revoked` | action | `( array $link )`. A share link was revoked |
 | `axle_staging_guard_test_mode_enabled` | filter | `( bool $enabled )`. Whether copies switch ticked items to test mode by themselves. Default true. Cannot make anything run on the live site |
-| `axle_staging_guard_test_mode_adapters` | filter | `( array $adapters )`. The plugins that can be put in test mode: id => `label`, `note`, `capability` and `changes`, each change being `option`, `path` (keys to one value inside the option) and `test` (the value that means test mode). Add your own, or remove a built-in one |
+| `axle_staging_guard_test_mode_adapters` | filter | `( array $adapters )`. The plugins that can be put in test mode: id => `label`, `note`, `capability` and `changes`, each change being `option`, `path` (keys to one value inside the option) and `test` (the value that means test mode). Optional: `mode`, a callable that returns what the plugin itself uses (`test`, `live` or `missing`), and `hold` (`gateways` id prefixes, live API `hosts`, `note`), used on a copy while the plugin cannot be put in test mode. Add your own, or remove a built-in one |
 | `axle_staging_guard_test_mode_capability` | filter | `( string $capability, string $id )`. What a person needs, on top of the Staging Guard capability, to tick, untick or undo one item. Default `manage_woocommerce` for the WooCommerce gateways, `gravityforms_edit_settings` for Gravity Forms, `manage_options` for WP Mail SMTP |
 | `axle_staging_guard_test_mode_recipe_saved` | action | `( string[] $items, string[] $old )`. The ticked items changed |
-| `axle_staging_guard_test_mode_applied` | action | `( string $id, array $changes )`. A copy switched one item to test mode. Each change has `option`, `path`, `had`, `old` and `new` |
+| `axle_staging_guard_test_mode_applied` | action | `( string $id, array $changes )`. A copy switched one item to test mode and the plugin reads test mode back. Each change has `option`, `path`, `had`, `old` and `new` |
+| `axle_staging_guard_test_mode_failed` | action | `( string $id, array $changes )`. A copy switched one item but the plugin itself still reads live. `$changes` is what was written; Undo puts it back |
+| `axle_staging_guard_live_values_undo_seconds` | filter | `( int $seconds )`. How long Undo can put test values back on the live site after "Put the live values back". Default 600 |
+| `axle_staging_guard_live_values_restored` | action | `( string[] $items, string[] $still )`. On the live site, a person put back the live values of settings a copy left there. `$items` holds test-mode item ids, `search-engines`, `password-gate` and `held-tasks`. `$still` lists items the plugin still reads as test mode |
+| `axle_staging_guard_staging_values_found` | action | `( array $found )`. On the first request on the live site after a copy's database came back to it. Finding id => `label`, `kind` (`test`, `mail`, `search`, `gate`, `held`), `now`, `back`, `restorable` and `how`. Fires once per push, for an alert or a log |
+| `axle_staging_guard_baseline_taken` | action | `( array $record )`. A copy took its starting point on its first request: when, option and role hashes, plugin versions, active plugins and the theme. No option value is in it |
+| `axle_staging_guard_changes_ignored_options` | filter | `( string[] $patterns )`. Option names the comparison leaves out, `*` matches any run of characters. Default: transients, cron, active plugins, caches, locks and this plugin's own options |
+| `axle_staging_guard_changes_option_limit` | filter | `( int $limit )`. Most option rows the record and the comparison read. Default 20000, between 100 and 100000 |
+| `axle_staging_guard_changes_secret_pattern` | filter | `( string $pattern )`. A regular expression. An option whose name matches is listed without its value and left out of the script. An invalid pattern hides every value |
+| `axle_staging_guard_changes_post_types` | filter | `( string[] $types )`. Post types checked for edits. Default every type with an admin screen and the Site Editor types |
+| `axle_staging_guard_changes_content_limit` | filter | `( int $limit )`. Most edited posts listed. Default 100, between 1 and 500 |
+| `axle_staging_guard_changes_report` | filter | `( array $report )`. The finished report: `since`, `options`, `plugins`, `theme`, `roles` and `content` |
+| `axle_staging_guard_changes_script_lines` | filter | `( string[] $lines, array $report )`. The lines of the script for the live site |
 | `axle_staging_guard_test_mode_finished` | action | `( string[] $items )`. A copy finished switching its ticked items |
 | `axle_staging_guard_test_mode_undone` | action | `( string $id )`. A person put an item back to what it was |
 | `axle_staging_guard_cron_protected_hooks` | filter | `( string[] $hooks )`. Scheduled hooks that are never held. Remove one to allow holding it. Names starting `wp_privacy_` or `recovery_mode_` are protected as well |
@@ -125,27 +146,18 @@ add_filter( 'axle_staging_guard_environment', function ( array $environment ) {
 
 ## Abilities
 
-On WordPress 6.9 and later, Axle Staging Guard registers [abilities](https://developer.wordpress.org/apis/abilities/), which AI agents find and run through the [MCP adapter](https://github.com/WordPress/mcp-adapter) and anything else through the REST API under `/wp-abilities/v1/`. Each one is marked public, which the MCP adapter needs before it lists an ability.
+On WordPress 6.9 and later, Axle Staging Guard registers a few read-only [abilities](https://developer.wordpress.org/apis/abilities/), which AI agents find and run through the [MCP adapter](https://github.com/WordPress/mcp-adapter) and anything else through the REST API under `/wp-abilities/v1/`. Each one is marked public, which the MCP adapter needs before it lists an ability.
+
+They only read. Nothing that changes a setting, sends email, clears a list, holds a task, makes or revokes a share link or switches test mode can be called remotely: do that in wp-admin or with WP-CLI.
 
 | Ability | Does | Needs |
 | --- | --- | --- |
-| `axle-staging-guard/get-environment` | Read-only. Production, staging, development or local, how that was decided, and what happens to email, outgoing requests and search engines. An agent should ask this before sending email, calling an outside service, importing data or changing settings | `edit_posts`. Where redirected email goes is only shown with the Axle Staging Guard capability |
-| `axle-staging-guard/get-mail-log` | Read-only. Stopped email, newest first. Input: `limit` | the Axle Staging Guard capability |
-| `axle-staging-guard/get-http-log` | Read-only. Stopped and recorded outgoing requests, most recent first: method, host, path, caller and count. Input: `limit` | the Axle Staging Guard capability |
-| `axle-staging-guard/test-url` | Read-only. Says what would happen to a request to `url`: allowed, logged or blocked, and why. Sends and records nothing | the Axle Staging Guard capability |
-| `axle-staging-guard/send-test-email` | Sends a test email to `to` and says what happened to it. On the live site it really sends | the Axle Staging Guard capability |
-| `axle-staging-guard/get-gate` | Read-only. Whether the password gate is on, whether a password is set, the open IPs and paths, and how many share links work | the Axle Staging Guard capability |
-| `axle-staging-guard/set-gate` | Turns the gate on or off (`enabled`), and can set `password`. Idempotent | the Axle Staging Guard capability |
-| `axle-staging-guard/list-gate-links` | Read-only. Share links: name, whether it works, expiry, last use and visits. The address is never listed | the Axle Staging Guard capability |
-| `axle-staging-guard/create-gate-link` | Makes a named share link (`name`, `days` 1 to 30) and returns its address | the Axle Staging Guard capability |
-| `axle-staging-guard/revoke-gate-link` | Destructive, idempotent (REST `DELETE`). Revokes the link `id` | the Axle Staging Guard capability |
-| `axle-staging-guard/list-held-tasks` | Read-only. The hooks held on this copy and the runs held recently. Input: `limit` | the Axle Staging Guard capability |
-| `axle-staging-guard/hold-task` | Holds or releases the scheduled task `hook` (`held` true or false). Protected hooks are refused. Idempotent | the Axle Staging Guard capability |
-| `axle-staging-guard/list-test-mode` | Read-only. The items that can be put in test mode, whether each is ticked, in test or live mode, and what happened on this copy. Only items the caller manages | the Axle Staging Guard capability |
-| `axle-staging-guard/set-test-mode-recipe` | Sets the ticked `items`. Changes nothing on the live site. Items the caller does not manage keep their choice. Idempotent | the Axle Staging Guard capability, and the plugin's own capability per item |
-| `axle-staging-guard/apply-test-mode` | Switches the ticked items not yet switched on this copy. Refused on the live site. Idempotent | the Axle Staging Guard capability |
-| `axle-staging-guard/undo-test-mode` | Destructive, idempotent. Puts item `id` back to what it was, which means live keys are used again on this copy | the Axle Staging Guard capability, and the plugin's own capability for that item |
-| `axle-staging-guard/clear-log` | Destructive, idempotent (REST `DELETE`). Empties the `mail`, `http` or `held` list, or `all` of them. The email, requests and tasks themselves are not affected | the Axle Staging Guard capability |
+| `axle-staging-guard/get-environment` | Production, staging, development or local, how that was decided, and what happens to email, outgoing requests and search engines. An agent should ask this before sending email, calling an outside service, importing data or changing settings | `edit_posts`. Where redirected email goes is only shown with the Axle Staging Guard capability |
+| `axle-staging-guard/test-url` | Says what would happen to a request to `url`: allowed, logged or blocked, and why. Sends and records nothing | the Axle Staging Guard capability |
+| `axle-staging-guard/get-gate` | Whether the password gate is on, whether a password is set, the open IPs and paths, and how many share links work. No link names or addresses | the Axle Staging Guard capability |
+| `axle-staging-guard/get-changes` | What changed on this copy since its first request: option names (no values, secrets marked), plugins, the theme, roles and edited posts the caller can edit. Empty on the live site | the Axle Staging Guard capability, and `edit_post` for each post |
+| `axle-staging-guard/list-held-tasks` | The hooks held on this copy and the runs held recently, with a summary of their arguments, never the values. Input: `limit` | the Axle Staging Guard capability |
+| `axle-staging-guard/list-test-mode` | The items that can be put in test mode, whether each is ticked, in test or live mode, and what happened on this copy. Only items the caller manages | the Axle Staging Guard capability, and the plugin's own capability per item |
 
 ## WP-CLI
 
@@ -172,6 +184,10 @@ wp axle-staging-guard test-mode tick <id>...        # run on the live site: ever
 wp axle-staging-guard test-mode untick <id>...
 wp axle-staging-guard test-mode run                 # switch the ticked items now, on this copy (refused on live)
 wp axle-staging-guard test-mode undo <id>           # put one item back to what it was
+wp axle-staging-guard test-mode restore-live        # on the live site: put back the live values of everything a copy left here (refused on copies)
+wp axle-staging-guard changes list [--type=option|plugin|theme|role|content] [--format=table|csv|json|ids|count]  # what changed on this copy
+wp axle-staging-guard changes script                # WP-CLI commands for the live site, to read and run by hand
+wp axle-staging-guard changes start-over [--yes]    # count changes from now
 
 wp axle-staging-guard hold list [--format=table|csv|json|ids|count]      # every scheduled task and whether it is held
 wp axle-staging-guard hold add <hook>...
@@ -185,7 +201,9 @@ wp axle-staging-guard hold clear-log
 
 On **Tools > Staging Guard > Password gate** you can put one shared password in front of a copy that is not the live site. Visitors who are not logged in see WordPress's own login screen (site icon, white box, core buttons) with a password field and a Log in link, which sends a team member to `wp-login.php` and back to the page they asked for. It is off until you turn it on, it needs a password before it can be turned on, and it never runs on the live site, whatever a filter says.
 
-**What the gate screen does.** It answers `401` (`429` during a lockout), sends `X-Robots-Tag: noindex, nofollow`, a robots meta tag and no-cache headers, and defines `DONOTCACHEPAGE`. It loads core's login styles and nothing from the theme or from outside, so it shows the site's icon and name and nothing else. It has no dark mode, like the login screen. It works without JavaScript, is labelled for screen readers and is translatable. After a wrong password the page says so. After 5 wrong passwords from one address, that address is locked out for 15 minutes, even for the right password. Both numbers have filters. The counter is kept in a transient under a hash of the address, never the address.
+**What the gate screen does.** It answers `401` (`429` during a lockout), sends `X-Robots-Tag: noindex, nofollow`, a robots meta tag and no-cache headers, and defines `DONOTCACHEPAGE`. It loads core's login styles and nothing from the theme or from outside, so it shows the site's icon and name and nothing else. It has no dark mode, like the login screen. It works without JavaScript, is labelled for screen readers and is translatable. The form carries a nonce: a post without it checks nothing, and an expired one says so without counting a try. A password is compared as typed, as core compares login passwords: nothing is stripped or collapsed. A password set before 2.3 went through the cleanup of a text field (tags and `%xx` dropped, spaces collapsed), and is compared that way until it is changed. After a wrong password the page says so. After 5 wrong passwords from one visitor, that visitor is locked out for 15 minutes, even for the right password. Both numbers have filters. An IPv6 visitor counts by their /64 block, since one connection has a whole block to try from. The counter is kept in a transient under a hash of the address, never the address.
+
+**Behind a CDN or load balancer.** Every visitor arrives from the proxy's address, so one person's wrong passwords would lock everyone out, and the allowed IP addresses would never match. List the proxy in `AXLE_STAGING_GUARD_TRUSTED_PROXIES` (addresses and CIDR ranges, comma separated) or the `axle_staging_guard_trusted_proxies` filter. When a request comes from a trusted proxy, the visitor is the first address from the right of `X-Forwarded-For` that is not a trusted proxy, so a visitor who sends the header straight to the site cannot choose an address.
 
 **What it covers.** The front end, feeds, posting a comment, the REST API, `admin-ajax.php` (including the `wp_ajax_nopriv_*` actions that answer anonymous visitors) and WooCommerce `?wc-ajax=` requests, which the gate stops before WooCommerce answers them. Add `/wp-admin/admin-ajax.php` to the open paths if a webhook or monitor needs it. `admin-post.php` and `xmlrpc.php` are left alone.
 
@@ -196,8 +214,8 @@ On **Tools > Staging Guard > Password gate** you can put one shared password in 
 | Who | How |
 | --- | --- |
 | Logged-in users | Always, unless `axle_staging_guard_gate_user_allowed` says no. REST requests need a logged-in user too, for example with an application password. A cookie login without a REST nonce counts as not logged in |
-| IP addresses | A list of addresses and CIDR ranges (IPv4 and IPv6). Only `REMOTE_ADDR` is trusted. Behind a proxy or CDN, return the real address from `axle_staging_guard_gate_client_ip` |
-| Paths | A list such as `/health` or `/webhooks/*`. A `*` matches anything. Paths are cleaned first, so `/health/../about` does not count as `/health`. A REST route is matched as `/wp-json/<route>` |
+| IP addresses | A list of addresses and CIDR ranges (IPv4 and IPv6). `REMOTE_ADDR`, or behind a trusted proxy the visitor's address from `X-Forwarded-For` (see above) |
+| Paths | A list such as `/health` or `/webhooks/*`. A `*` matches anything, and `/` alone is the home page. Paths are cleaned first, so `/health/../about` does not count as `/health`. A REST route is matched as `/wp-json/<route>`. A page request under an open path whose query string asks WordPress for other content (a post ID, a page name, a search, a feed, a post type, any public query var) is gated like any other, so `/` cannot show every post. `/*` and other patterns that match every path are refused when saved: they would turn the gate off |
 | Always open | `/robots.txt`, `/favicon.ico`, `/wp-login.php` and `/wp-cron.php` |
 | This site's own checks | A request that carries a valid `AxleUi::loopback_headers()` header: signed with a key only this site has, valid for two minutes, only sent to this site's own host. Smoke Test, Runtime Doctor and Wayback use it. It passes the gate and nothing else: nobody is signed in and no other guard is skipped |
 
@@ -213,13 +231,39 @@ A copy of the live database still holds the live site's payment and mail setting
 
 **First request on a copy.** When a request arrives on a copy (the environment is not production), each ticked item that has not been switched on this copy is switched to test mode, once. A copy is told apart by its address, so a second copy at another address switches again. Two requests at once cannot both record an old value. Nothing runs on the live site: the switch refuses unless the guards are on.
 
-**What changes.** One value per plugin, the plugin's own test-mode switch: `test_mode` in `woocommerce_woocommerce_payments_settings`, `testmode` in `woocommerce_stripe_settings`, `sandbox_on` in `woocommerce-ppcp-settings`, `api_mode` in `gravityformsaddon_gravityformsstripe_settings`, and `general > do_not_send` in `wp_mail_smtp`. Keys and every other setting are never read into the recipe and never touched. The old value is kept so each item has an Undo. An item that is already in test mode is left alone and cannot be undone, because nothing was changed.
+**What changes.** One value per plugin, the plugin's own test-mode switch: `test_mode` in `woocommerce_woocommerce_payments_settings`, `testmode` in `woocommerce_stripe_settings`, `sandbox_on` in `woocommerce-ppcp-settings` (PayPal Payments before 4, under its old settings screen), `api_mode` in `gravityformsaddon_gravityformsstripe_settings`, and `general > do_not_send` in `wp_mail_smtp`. Keys and every other setting are never read into the recipe and never touched. A setting that does not exist is never created, and no plugin is ever activated, deactivated, installed or removed. The old value is kept so each item has an Undo. An item that is already in test mode is left alone and cannot be undone, because nothing was changed.
 
-**Tell people.** A notice on every admin screen lists what the first request changed, with an Undo link for each item and a "Got it" button. The Guards tab keeps a "What changed on this copy" table with the same Undo row actions. Undo puts the old value back, and the item is not switched again on that copy. Ticking it again lets it switch.
+**Read back.** After the switch the copy reads the mode the way the plugin reads it. WP Mail SMTP is asked through its own options class, so "Do Not Send" fixed in wp-config.php (`WPMS_ON` with `WPMS_DO_NOT_SEND`) counts. A value the plugin does not use, or a write that did not take, is "Not in test mode: still live" in red, never test mode, with an Undo for what was written, and Site Health on the copy reports it as critical.
 
-**Who can do what.** Tick, untick and undo need the Staging Guard capability and the plugin's own capability for that item (`manage_woocommerce` for the WooCommerce gateways). People without it do not see the item, and saving never changes an item they cannot manage.
+**PayPal Payments 4.** PayPal Payments keeps its connection in `woocommerce-ppcp-data-common` since its new settings screen (the only one from 4.0). It calls the sandbox only when `sandbox_merchant` is true, that is, when a sandbox account is the connected one. There is no single value to switch, so nothing is written. While the live account is connected, a copy holds PayPal off at runtime: every gateway whose id starts with `ppcp-` leaves `woocommerce_available_payment_gateways`, and requests to `api-m.paypal.com` and `api.paypal.com` are blocked in every request mode (reason `test_mode_hold`), which also stops renewals and refunds from the copy. The item shows "Off on this copy". Connecting a sandbox account on the copy ends the hold; Undo releases it.
 
-**Site Health.** On a copy, "Live payment or mail settings are still on this copy" lists plugins that are set up and not in test mode, ticked or not.
+**Test mode that came back to live.** A copy's database pushed to live brings the values the copy switched, and the record of each switch. On the live site, an item counts when its option still holds the test value the copy wrote and the plugin itself reads test mode. Tools > Staging Guard > Guards then shows a red card naming each one, the item's badge reads "Test mode on the live site" (never green), and Site Health lists it as critical. "Put the live values back" writes each value back to what the copy recorded before its switch, or removes it when it did not exist, and nothing else. Undo is offered for ten minutes. The copy's record of each item is set aside, so the next copy switches it again. A value someone changed since is left alone. Only items the person manages are shown and put back. Nothing is shown outside the plugin's screen and Site Health.
+
+## A staging database on the live site
+
+A push from staging to live (a host's "push to live", WP Staging Pro, WP Migrate) or a copy's backup restored on live brings everything the copy changed. Staging Guard catches it on the first request.
+
+**How it knows.** On its first request, a copy (any site where the guards are on) writes a stamp into the plugin's settings: when, and a hash of its domain, so a search-replace on the way back cannot rewrite it. The live site never writes a stamp. Instead it keeps a note of its own values for the switches a copy tends to change: each supported plugin's test-mode switch (only that value, never a key), `blog_public`, and this plugin's gate switch and held list. The note is taken on the first request after this version, again whenever one of those options is saved, and once a day on an admin request. A copy never changes it, so the note in a copy's database is the live site's values from when the copy was made. Setting the production lock on a domain drops any stamp: the database is that site's own from then on.
+
+**What the first request does.** When the live site finds a stamp, it compares the values with its note and names what came from the copy. It stores what it found and fires `axle_staging_guard_staging_values_found` once. Nothing is changed. When nothing differs, the stamp is dropped without a word.
+
+| Finding | Named when | Put back to |
+| --- | --- | --- |
+| A payment plugin in test mode | the plugin reads test mode and the note says live | the noted value, or the value the copy's recipe recorded before its switch |
+| WP Mail SMTP sends nothing | "Do Not Send" is on and the note says off, whether the recipe or a person turned it on | the noted value |
+| Search engines | "Discourage search engines" is on and the note says off | on |
+| Password gate | on, and the note says off. It never runs on the live site, but every new copy would start with the copy's gate | off |
+| Held tasks | the held list differs from the note. Runs the copy held are overdue on live and start on the next cron run, which the card says | the noted list |
+
+A switch the live site had on itself (a shop in test mode before launch, search engines kept out) is never named. Without a note (a copy made before this version), test mode and "Discourage search engines" are still named, but not changed, since the live value is not known.
+
+**On the screen.** Tools > Staging Guard > Guards shows a red card with each finding and what it goes back to. "Put the live values back" writes the live values and nothing else; a value someone changed since is left alone. Undo is offered for ten minutes (`axle_staging_guard_live_values_undo_seconds`). "Keep these values" takes them as the live site's own: the stamp goes and the note is taken again. Only items the person manages are shown and put back. Site Health on the live site lists the findings, and `wp axle-staging-guard test-mode restore-live` puts them back from the command line.
+
+**Tell people.** A dismissible notice on Tools > Staging Guard lists what the first request changed, with an Undo link for each item and a "Got it" button. The Guards tab keeps a "What changed on this copy" table with the same Undo row actions. Undo puts the old value back, and the item is not switched again on that copy. Ticking it again lets it switch.
+
+**Who can do what.** Tick, untick, undo and "Switch the waiting items now" need the Staging Guard capability and the plugin's own capability for that item (`manage_woocommerce` for the WooCommerce gateways). People without it do not see the item, and saving or switching never changes an item they cannot manage.
+
+**Site Health.** On a copy, "Test mode could not be confirmed on this copy" (critical) lists ticked plugins whose switch the plugin does not use, and "Live payment or mail settings are still on this copy" lists plugins that are set up and not in test mode, ticked or not, leaving out plugins held off the copy. On the live site, "Settings from a staging copy are on the live site" lists what a copy left there: critical for test mode, no email and "Discourage search engines", recommended when only the gate or the held list came along.
 
 **Adding a plugin.** Use `axle_staging_guard_test_mode_adapters`. An adapter is data: `label`, `note`, `capability` and one or more `changes`, each with the `option`, the `path` to one value inside it and the `test` value.
 
@@ -235,17 +279,34 @@ add_filter( 'axle_staging_guard_test_mode_adapters', function ( array $adapters 
 } );
 ```
 
+## What changed on this copy
+
+On its first request a copy takes a starting point: a short hash of every option row, the plugins with their versions and which are active, the theme and a hash of each role's capabilities. No option value is stored. A fresh copy of the live site, or a database moved to another address, takes a new one. The live site never takes one.
+
+**Tools > Staging Guard > Changes** compares the copy as it is now with that point:
+
+- **Settings** added, changed or removed. Caches, counters, locks and this plugin's own options are left out (`axle_staging_guard_changes_ignored_options`). A setting the test-mode recipe switched is marked. Plain values are shown. A name that looks like a key, token, password or salt is listed by name only.
+- **Plugins** added, removed, updated, activated or deactivated, and a changed theme.
+- **Roles** added, removed or with other capabilities.
+- **Content and Site Editor**: posts, pages, templates, template parts, navigation and styles edited since the starting point. Only posts the current user can edit are listed.
+
+**Taking it to the live site.** The tab writes the settings and plugin switches as WP-CLI commands (`wp option update`, `wp plugin activate`). Secrets, content, Site Editor items, role capabilities and plugin installs are comments for a person to carry by hand. Nothing is applied from the screen: read the script, then run it on the live site. `wp axle-staging-guard changes script` prints the same text.
+
+"Start over" clears the list after a confirm step. It changes nothing on the site.
+
 ## Scheduled tasks
 
-On **Tools > Staging Guard > Scheduled tasks**, every WP-Cron task is listed with its owner (the plugin or theme that registered it, when that can be traced), its next run, how often it repeats and a summary of its arguments. Tick the tasks to hold on this copy and save.
+On **Tools > Staging Guard > Scheduled tasks**, every WP-Cron task and every hook with pending Action Scheduler actions is listed with its owner (the plugin or theme that registered it, when that can be traced), its next run, how often it repeats or how many actions wait, and a summary of its arguments. Tick the tasks to hold on this copy and save.
 
-**Suggestions.** Tasks whose names contain newsletter, export, sync, feed, renewal or subscription and payment are ticked for you. A suggestion holds nothing until you save, and Site Health asks about suggestions nobody has decided on yet. The patterns have a filter.
+**Suggestions.** Tasks whose names contain newsletter, export, sync, feed, renewal, subscription and payment, webhook or automatewoo are ticked for you. A suggestion holds nothing until you save, and Site Health asks about suggestions nobody has decided on yet. The patterns have a filter.
 
-**Held means not run.** WP-Cron asks WordPress for the tasks that are due. Held tasks are left out of that answer, so they are never started and never reschedule themselves. They stay on the schedule, which makes Site Health report them as late. That is expected on a copy. The first time a held run is due, it is listed under **Held tasks** with when it was due, its owner and a summary of its arguments: numbers and true or false as they are, text as its length, lists as their size. The values are never kept. Tasks started by `wp cron event run` are held too, because the callbacks of held hooks are taken off for that command. This plugin's own `wp axle-staging-guard hold run` is not held.
+**Held means not run.** WP-Cron asks WordPress for the tasks that are due. Held tasks are left out of that answer, so they are never started and never reschedule themselves. They stay on the schedule, which makes Site Health report them as late. That is expected on a copy. The first time a held run is due, it is listed under **Held tasks** with when it was due, its owner and a summary of its arguments: numbers and true or false as they are, text as its length, lists as their size. The values are never kept. Tasks started by `wp cron event run` are held too, because the callbacks of held hooks are taken off for that command, and a held single event that command takes off the schedule is put back at its time with its arguments. This plugin's own `wp axle-staging-guard hold run` is not held.
 
-**Run once.** The screen and `wp axle-staging-guard hold run <hook>` run a task now, with its own arguments, the way WP-Cron would: a repeating task is rescheduled and a single event is removed. The task may contact the outside service it belongs to, which the screen says before it asks.
+**Action Scheduler.** WooCommerce subscription renewals, webhook deliveries, AutomateWoo workflows and many mailers are Action Scheduler actions, not WP-Cron events. A queue runner (WP-Cron's, the async one or `wp action-scheduler run`, even with `--hooks`) claims a batch of due actions with one query; held hooks are left out of that query, through the `action_scheduler_claim_actions_order_by` filter (Action Scheduler 3.4 and later). Their actions stay pending, are never started, never reschedule themselves and never count as failed, and the rest of the queue runs as usual. Nothing in Action Scheduler's tables is changed. When a runner starts, up to 20 due actions of each held hook are listed under **Held tasks**, once a minute at most. Action Scheduler's own "Run" link on Tools > Scheduled Actions still runs one by hand.
 
-**Never held.** `wp_scheduled_delete`, `wp_scheduled_auto_draft_delete`, `delete_expired_transients`, `wp_privacy_delete_old_export_files`, `recovery_mode_clean_expired_keys`, `wp_delete_temp_updater_backups`, this plugin's own clean-up, and any hook starting `wp_privacy_` or `recovery_mode_`. Update checks may be held. `axle_staging_guard_cron_protected_hooks` and `axle_staging_guard_cron_protected_prefixes` change the lists.
+**Run once.** The screen and `wp axle-staging-guard hold run <hook>` run a task now, with its own arguments, the way WP-Cron would: a repeating task is rescheduled and a single event is removed. For an Action Scheduler hook the soonest pending action runs through Action Scheduler's own runner and is marked complete. The task may contact the outside service it belongs to, which the screen says before it asks.
+
+**Never held.** `wp_scheduled_delete`, `wp_scheduled_auto_draft_delete`, `delete_expired_transients`, `wp_privacy_delete_old_export_files`, `recovery_mode_clean_expired_keys`, `wp_delete_temp_updater_backups`, this plugin's own clean-up, and any hook starting `wp_privacy_`, `recovery_mode_` or `action_scheduler` (holding Action Scheduler's own runner would hold every action, not only the chosen ones). Update checks may be held. `axle_staging_guard_cron_protected_hooks` and `axle_staging_guard_cron_protected_prefixes` change the lists.
 
 ## Email
 
@@ -298,6 +359,9 @@ Everything else is left to the allowlist on purpose: other private network addre
 | `axle_sg_held` posts (private) | One per held run: task name, when it was due, owner and a summary of its arguments. Deleted after 7 days, and never more than 1,000 |
 | Settings option, gate keys | The password hash, the signing secret, the allowed IPs and paths, and the share links: name, dates, visits and who made it. Links expired for 30 days are removed |
 | `axle_sg_gate_fail_*` transients | Wrong password counters, under a hash of the address, for 15 minutes |
+| `axle_staging_guard_baseline` option (not autoloaded) | A copy's starting point: when it was taken, a 12 character hash for each option, plugin versions, active plugins, the theme and a hash for each role. No option value. Removed on uninstall |
+| Settings option, push keys | A copy's stamp (time and a domain hash), the live site's note of its switches (each plugin's test-mode value, `blog_public`, the gate switch and the held list, never a key), what the last push brought and the Undo record |
+| `axle_sg_live_values_noted` transient | That the live site noted its values today |
 
 The `axle_staging_guard_purge_log` cron event runs hourly. Uninstalling removes all of it on every site of a multisite network.
 

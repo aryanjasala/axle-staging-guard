@@ -252,12 +252,96 @@ final class CronTasksTest extends TestCase {
 		$this->assertSame( 'weekly_newsletter_export', $this->listed[1]['post_title'] );
 	}
 
-	public function test_nothing_changes_when_nothing_is_held_or_another_filter_answered(): void {
+	public function test_nothing_changes_when_nothing_is_held(): void {
 		$hold = $this->hold();
 		$this->assertNull( $hold->ready_jobs( null ) );
+		$this->assertSame( array( 5 => array( 'x_job' => array() ) ), $hold->ready_jobs( array( 5 => array( 'x_job' => array() ) ) ) );
+	}
 
-		$held = $this->hold( array( 'cron_held' => array( 'x_job' ) ) );
-		$this->assertSame( array( 'other' ), $held->ready_jobs( array( 'other' ) ) );
+	public function test_held_tasks_are_taken_out_of_an_answer_another_plugin_gave(): void {
+		Functions\when( 'get_transient' )->justReturn( false );
+		Functions\when( 'set_transient' )->justReturn( true );
+		$due = time() - 60;
+		// What Read-Only Mode answers during a "Settings and code only" freeze: every content task, held ones included.
+		$answer = array(
+			$due      => array(
+				'weekly_newsletter_export' => array( 'k1' => array( 'schedule' => 'weekly', 'args' => array() ) ),
+				'wp_version_check'         => array( 'k2' => array( 'schedule' => 'twicedaily', 'args' => array() ) ),
+			),
+			$due + 30 => array(
+				'weekly_newsletter_export' => array( 'k3' => array( 'schedule' => false, 'args' => array( 2 ) ) ),
+			),
+		);
+
+		$ready = $this->hold( array( 'cron_held' => array( 'weekly_newsletter_export' ) ) )->ready_jobs( $answer );
+
+		$this->assertSame( array( $due => array( 'wp_version_check' => $answer[ $due ]['wp_version_check'] ) ), $ready );
+		$this->assertCount( 2, $this->listed, 'Both held runs are listed.' );
+		$this->assertSame( array(), $this->hold( array( 'cron_held' => array( 'x_job' ) ) )->ready_jobs( array() ), 'An answer of nothing stays nothing.' );
+	}
+
+	public function test_the_hold_filters_the_final_answer(): void {
+		$hold = $this->hold();
+		$hold->register();
+
+		$this->assertSame( PHP_INT_MAX, has_filter( 'pre_get_ready_cron_jobs', array( $hold, 'ready_jobs' ) ), 'Last, so an earlier answer cannot carry a held task past it.' );
+	}
+
+	public function test_a_command_line_run_puts_a_held_single_event_back_where_it_was(): void {
+		$this->schedule(
+			array(
+				1700000000 => array(
+					'send_campaign_newsletter' => array( 'k1' => array( 'schedule' => false, 'args' => array( 42 ) ) ),
+					'weekly_newsletter_export' => array( 'k2' => array( 'schedule' => 'weekly', 'interval' => 604800, 'args' => array() ) ),
+				),
+			)
+		);
+		Functions\when( 'remove_all_actions' )->justReturn( true );
+		$recorders = array();
+		Actions\expectAdded( 'send_campaign_newsletter' )->once()->whenHappen(
+			static function ( $callback ) use ( &$recorders ) {
+				$recorders['single'] = $callback;
+			}
+		);
+		Actions\expectAdded( 'weekly_newsletter_export' )->once()->whenHappen(
+			static function ( $callback ) use ( &$recorders ) {
+				$recorders['weekly'] = $callback;
+			}
+		);
+
+		$hold = $this->hold( array( 'cron_held' => array( 'send_campaign_newsletter', 'weekly_newsletter_export' ) ) );
+		$hold->swap_held_callbacks();
+
+		// `wp cron event run --due-now` takes each event off the schedule (a repeating one moves on), then calls its hook.
+		$this->schedule( array() );
+		Functions\when( 'wp_get_scheduled_event' )->justReturn( false );
+		Functions\expect( 'wp_schedule_single_event' )->once()->with( 1700000000, 'send_campaign_newsletter', array( 42 ) )->andReturn( true );
+		Actions\expectDone( 'axle_staging_guard_cron_held' )->twice();
+
+		$recorders['single']( 42 );
+		$recorders['weekly']();
+
+		$this->assertSame( 1700000000, $this->listed[1]['meta_input']['_axle_staging_guard_due'], 'Listed with the time it was due.' );
+	}
+
+	public function test_a_held_hook_called_outside_a_cron_run_changes_no_schedule(): void {
+		$this->schedule( array( 1700000000 => array( 'send_campaign_newsletter' => array( 'k1' => array( 'schedule' => false, 'args' => array() ) ) ) ) );
+		Functions\when( 'remove_all_actions' )->justReturn( true );
+		$recorder = null;
+		Actions\expectAdded( 'send_campaign_newsletter' )->whenHappen(
+			static function ( $callback ) use ( &$recorder ) {
+				$recorder = $callback;
+			}
+		);
+		$hold = $this->hold( array( 'cron_held' => array( 'send_campaign_newsletter' ) ) );
+		$hold->swap_held_callbacks();
+
+		// Still scheduled: `wp eval 'do_action( ... )'`, say.
+		Functions\when( 'wp_get_scheduled_event' )->justReturn( (object) array( 'timestamp' => 1700000000 ) );
+		Functions\expect( 'wp_schedule_single_event' )->never();
+
+		$recorder();
+		$this->assertCount( 1, $this->listed );
 	}
 
 	public function test_the_same_run_is_listed_once_and_arguments_tell_runs_apart(): void {

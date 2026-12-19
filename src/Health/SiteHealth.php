@@ -12,6 +12,7 @@ use AryanX\Axle\StagingGuard\Cron\Hold;
 use AryanX\Axle\StagingGuard\Environment;
 use AryanX\Axle\StagingGuard\Gate\Gate;
 use AryanX\Axle\StagingGuard\Http\Guard as HttpGuard;
+use AryanX\Axle\StagingGuard\Live\PushCheck;
 use AryanX\Axle\StagingGuard\Mail\Guard;
 use AryanX\Axle\StagingGuard\Service;
 use AryanX\Axle\StagingGuard\Settings;
@@ -74,6 +75,13 @@ final class SiteHealth implements Service {
 	private Recipe $test_mode;
 
 	/**
+	 * Catches a staging database pushed to the live site.
+	 *
+	 * @var PushCheck
+	 */
+	private PushCheck $push;
+
+	/**
 	 * Sets up the check.
 	 *
 	 * @param Settings    $settings    Saved settings.
@@ -83,8 +91,9 @@ final class SiteHealth implements Service {
 	 * @param Gate        $gate        The password gate.
 	 * @param Hold        $hold        Holds scheduled tasks.
 	 * @param Recipe      $test_mode   The test-mode recipe.
+	 * @param PushCheck   $push        Catches a staging database pushed to the live site.
 	 */
-	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode ) {
+	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode, PushCheck $push ) {
 		$this->settings    = $settings;
 		$this->environment = $environment;
 		$this->mail        = $mail;
@@ -92,6 +101,7 @@ final class SiteHealth implements Service {
 		$this->gate        = $gate;
 		$this->hold        = $hold;
 		$this->test_mode   = $test_mode;
+		$this->push        = $push;
 	}
 
 	/**
@@ -127,9 +137,48 @@ final class SiteHealth implements Service {
 				'label' => __( 'Axle Staging Guard test mode', 'axle-staging-guard' ),
 				'test'  => array( $this, 'run_test_mode' ),
 			);
+		} else {
+			// A copy's database pushed back to live brings the test-mode values the copy switched.
+			$tests['direct']['axle_staging_guard_live_values'] = array(
+				'label' => __( 'Axle Staging Guard settings from a copy on the live site', 'axle-staging-guard' ),
+				'test'  => array( $this, 'run_live_values' ),
+			);
 		}
 
 		return $tests;
+	}
+
+	/**
+	 * Tests whether a copy's database brought test mode, "Discourage search engines" or its own choices to the live site.
+	 *
+	 * @return array Site Health result.
+	 */
+	public function run_live_values(): array {
+		$action = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG ) ), esc_html__( 'Put the live values back', 'axle-staging-guard' ) );
+		// Everything counts here, also what the viewer does not manage: the site is affected either way.
+		$found = $this->push->findings( false );
+
+		if ( $found ) {
+			$lines = '';
+			foreach ( $found as $item ) {
+				$lines .= '<li><strong>' . esc_html( $item['label'] ) . ':</strong> ' . esc_html( $item['now'] ) . '</li>';
+			}
+			// Test mode, no email and no search engines hurt the live site now. The gate and the held list only shape the next copy.
+			$hurts  = array_intersect( wp_list_pluck( $found, 'kind' ), array( 'test', 'mail', 'search' ) );
+			$result = $this->result(
+				$hurts ? 'critical' : 'recommended',
+				__( 'Settings from a staging copy are on the live site', 'axle-staging-guard' ),
+				'',
+				$action,
+				'axle_staging_guard_live_values'
+			);
+
+			$result['description'] = '<p>' . esc_html__( 'This database came from a copy of the site, for example when staging was pushed to live, and brought these with it:', 'axle-staging-guard' ) . '</p><ul class="ul-disc">' . $lines . '</ul><p>' . esc_html__( 'Tools > Staging Guard puts the live values back in one click.', 'axle-staging-guard' ) . '</p>';
+
+			return $result;
+		}
+
+		return $this->result( 'good', __( 'No settings from a staging copy on the live site', 'axle-staging-guard' ), __( 'None of the settings a copy switches or tends to change came to the live site with a copy\'s database.', 'axle-staging-guard' ), '', 'axle_staging_guard_live_values' );
 	}
 
 	/**
@@ -153,8 +202,23 @@ final class SiteHealth implements Service {
 	 * @return array Site Health result.
 	 */
 	public function run_test_mode(): array {
-		$action = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG . '#asg-test-mode' ) ), esc_html__( 'Open test mode', 'axle-staging-guard' ) );
+		$action = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG . '#axle-sg-test-mode' ) ), esc_html__( 'Open test mode', 'axle-staging-guard' ) );
+		$failed = $this->test_mode->failed();
 		$live   = $this->test_mode->live_items();
+
+		if ( $failed ) {
+			return $this->result(
+				'critical',
+				__( 'Test mode could not be confirmed on this copy', 'axle-staging-guard' ),
+				sprintf(
+					/* translators: %s: names of plugins, separated by commas. */
+					__( 'These were ticked for test mode, but the plugin itself still reads live settings on this copy: %s. Real cards can be charged or real email sent. Turn on test mode in each plugin on this copy.', 'axle-staging-guard' ),
+					implode( ', ', $failed )
+				),
+				$action,
+				'axle_staging_guard_test_mode'
+			);
+		}
 
 		if ( $live ) {
 			return $this->result(
@@ -170,7 +234,16 @@ final class SiteHealth implements Service {
 			);
 		}
 
-		return $this->result( 'good', __( 'No live payment or mail settings found on this copy', 'axle-staging-guard' ), __( 'Every supported payment and mail plugin that is set up here is in test mode, or none is installed.', 'axle-staging-guard' ), $action, 'axle_staging_guard_test_mode' );
+		$held = array_intersect_key( wp_list_pluck( $this->test_mode->items( false ), 'label', 'id' ), $this->test_mode->held() );
+		$note = $held
+			? sprintf(
+				/* translators: %s: names of plugins, separated by commas. */
+				__( 'Every supported payment and mail plugin that is set up here is in test mode, or kept off this copy because its live account is connected: %s.', 'axle-staging-guard' ),
+				implode( ', ', $held )
+			)
+			: __( 'Every supported payment and mail plugin that is set up here is in test mode, or none is installed.', 'axle-staging-guard' );
+
+		return $this->result( 'good', __( 'No live payment or mail settings found on this copy', 'axle-staging-guard' ), $note, $action, 'axle_staging_guard_test_mode' );
 	}
 
 	/**
@@ -253,6 +326,10 @@ final class SiteHealth implements Service {
 
 		if ( 'default' === $this->environment->source() ) {
 			return $this->result( 'recommended', __( 'Staging copies of this site will not be detected', 'axle-staging-guard' ), __( 'Nothing marks this site as the live one, so a copy of it on staging would also count as production and send real email. Set the production lock, or set WP_ENVIRONMENT_TYPE on each environment.', 'axle-staging-guard' ), $action );
+		}
+
+		if ( 'constant' === $this->environment->source() && ! $this->environment->is_locked() && ! $this->environment->production_hosts() ) {
+			return $this->result( 'recommended', __( 'A copy made with wp-config.php would count as the live site', 'axle-staging-guard' ), __( 'WP_ENVIRONMENT_TYPE says production here. A host\'s "clone site" and a backup restored on another server copy wp-config.php too, so such a copy would also say production and send real email. Set the production lock as well: a copy on another domain then counts as staging, whatever its wp-config.php says.', 'axle-staging-guard' ), $action );
 		}
 
 		return $this->result( 'good', __( 'Staging copies of this site will be guarded', 'axle-staging-guard' ), $this->environment->explain(), $action );

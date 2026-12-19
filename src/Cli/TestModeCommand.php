@@ -8,6 +8,7 @@
 namespace AryanX\Axle\StagingGuard\Cli;
 
 use AryanX\Axle\StagingGuard\Environment;
+use AryanX\Axle\StagingGuard\Live\PushCheck;
 use AryanX\Axle\StagingGuard\TestMode\Adapters;
 use AryanX\Axle\StagingGuard\TestMode\Recipe;
 
@@ -33,14 +34,23 @@ final class TestModeCommand {
 	private Environment $environment;
 
 	/**
+	 * Catches a staging database pushed to the live site.
+	 *
+	 * @var PushCheck
+	 */
+	private PushCheck $push;
+
+	/**
 	 * Sets up the command.
 	 *
 	 * @param Recipe      $recipe      The recipe.
 	 * @param Environment $environment Environment detection.
+	 * @param PushCheck   $push        Catches a staging database pushed to the live site.
 	 */
-	public function __construct( Recipe $recipe, Environment $environment ) {
+	public function __construct( Recipe $recipe, Environment $environment, PushCheck $push ) {
 		$this->recipe      = $recipe;
 		$this->environment = $environment;
+		$this->push        = $push;
 	}
 
 	/**
@@ -111,7 +121,9 @@ final class TestModeCommand {
 	/**
 	 * Switches the ticked items to test mode now, on this copy.
 	 *
-	 * Refused on the live site. Old values are kept for `undo`.
+	 * Refused on the live site. Old values are kept for `undo`. Each item is
+	 * read back the way the plugin reads it, and one that is still live is
+	 * reported as a warning.
 	 */
 	public function run(): void {
 		if ( ! $this->environment->is_guarded() ) {
@@ -119,7 +131,43 @@ final class TestModeCommand {
 		}
 
 		$done = $this->recipe->apply_pending();
-		\WP_CLI::success( $done ? 'Switched to test mode: ' . implode( ', ', $done ) . '.' : 'Nothing to switch. Every ticked item is done or already in test mode.' );
+
+		foreach ( $this->recipe->applied() as $id => $item ) {
+			if ( 'held' === ( $item['state'] ?? '' ) ) {
+				\WP_CLI::log( $id . ': off on this copy. Its live account is connected, so its gateways are off the checkout and its live API is blocked.' );
+			} elseif ( 'failed' === ( $item['state'] ?? '' ) ) {
+				\WP_CLI::warning( $id . ': not in test mode. The plugin itself still reads live settings. Undo puts back what was written.' );
+			}
+		}
+
+		\WP_CLI::success( $done ? 'Switched to test mode: ' . implode( ', ', $done ) . '.' : 'Nothing to switch. Every ticked item is done, held or already in test mode.' );
+	}
+
+	/**
+	 * On the live site, puts back the live values of settings a copy left here.
+	 *
+	 * A copy's database pushed back to live brings the values the copy switched:
+	 * test mode, "Discourage search engines", the password gate and the held
+	 * tasks. Each goes back to what the live site had before the copy was made.
+	 * A value whose live setting is not known is named, not changed. Refused on a copy.
+	 *
+	 * @subcommand restore-live
+	 */
+	public function restore_live(): void {
+		if ( $this->environment->is_guarded() ) {
+			\WP_CLI::error( 'This is a copy, not the live site. Use `undo <id>` here.' );
+		}
+
+		$result = $this->push->restore( false );
+
+		if ( $result['failed'] ) {
+			\WP_CLI::warning( 'Put back, but the plugin still reads test mode: ' . implode( ', ', $result['failed'] ) . '. Check its own settings.' );
+		}
+		if ( $result['left'] ) {
+			\WP_CLI::warning( 'Came from a copy, but the live value is not known, so change it by hand: ' . implode( ', ', $result['left'] ) . '.' );
+		}
+
+		\WP_CLI::success( $result['restored'] ? 'Live values are back: ' . implode( ', ', $result['restored'] ) . '.' : 'Nothing to put back. No setting from a copy is on this site.' );
 	}
 
 	/**

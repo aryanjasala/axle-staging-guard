@@ -33,20 +33,22 @@ Every agency has a staging story: a copy of the live database goes to staging an
 
 ## Features
 
-- **Email**: blocked, or sent to one test address with the real recipients in the subject. Cc and Bcc stripped
+- Email: blocked, or sent to one test address with the real recipients in the subject. Cc and Bcc stripped
 - **Always deliver to**: addresses and whole domains that still get email, so the team can test real flows
-- **Email log** of the last 50 stopped emails, with bodies only if you turn that on
-- **Outgoing API calls**: block everything except allowed hosts, or log only, for requests made through the WordPress HTTP API. A blocked call fails with a clear error, never a fake success
-- **Request list** with method, host, path, the plugin that made the call and how often, with secrets and query strings left out, and a **Test a URL** button
-- **Search engines**: `X-Robots-Tag` header, `noindex, nofollow` meta tag, a blocking robots.txt, no sitemap
-- **Test mode on every copy**: tick WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe or WP Mail SMTP on the live site. The tick list travels in the database and does nothing there. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice lists what changed and every item has an Undo
+- Email log of the last 50 stopped emails, with bodies only if you turn that on
+- Outgoing API calls: block everything except allowed hosts, or log only, for requests made through the WordPress HTTP API. A blocked call fails with a clear error, never a fake success
+- Request list with method, host, path, the plugin that made the call and how often, with secrets and query strings left out, and a **Test a URL** button
+- Search engines: `X-Robots-Tag` header, `noindex, nofollow` meta tag, a blocking robots.txt, no sitemap
+- Test mode on every copy: tick WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe or WP Mail SMTP on the live site. The tick list travels in the database and does nothing there. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed and every item has an Undo. Only that one setting changes: no plugin is activated or deactivated. The copy reads the mode back the way the plugin reads it, PayPal Payments 4 on its live account is held off the copy, and test mode that a push brings back to the live site is named there with a one-click fix
+- What changed on this copy: Tools > Staging Guard > Changes lists the settings, plugins, theme, roles and edited pages and Site Editor items that changed since the copy was made. Secrets are named, never shown. The changes come out as a WP-CLI script for the live site, to read and run by hand
 - **Password gate**: visitors who are not logged in see WordPress's own login screen with a password field (401, never cached, never indexed), and a Log in link for the team. Off by default, never on the live site. Covers pages, feeds, comments, the REST API, admin-ajax.php and WooCommerce `?wc-ajax=`. Skip it by IP range or path, with a lockout after wrong passwords
-- **Share links**: a named, timed link (1 to 30 days) that lets one person in without the password. The list shows when each was last used, and a revoked link ends access on the next page view
-- **Scheduled tasks**: see every WP-Cron task with its owner and next run, tick the ones to hold on staging, and run one by hand. Held tasks are listed, never silently dropped
-- **Admin bar** colored by environment, and `[Staging]` at the start of every browser tab title
-- **Production lock**: mark the live site once, and every database copy on another domain counts as staging
-- **Site Health** checks that warn when email could still reach real people, when a staging copy is open to anyone, when risky tasks still run and when live payment or mail settings remain on a copy
-- **Family answer**: other Axle plugins ask `AxleUi::environment_type()` ('is this live?'), and this plugin answers staging for a copy it found by lock or hosts, where core says production
+- Share links: a named, timed link (1 to 30 days) that lets one person in without the password. The list shows when each was last used, and a revoked link ends access on the next page view
+- Scheduled tasks: see every WP-Cron task and Action Scheduler hook (subscription renewals, webhook deliveries) with its owner and next run, tick the ones to hold on staging, and run one by hand. Held tasks are listed, never silently dropped
+- Admin bar colored by environment, and `[Staging]` at the start of every browser tab title
+- Staging database on the live site: each copy stamps its database, and the live site notes its own values. When staging is pushed to live, the first request names what came with it (test mode, WP Mail SMTP sending nothing, "Discourage search engines", the copy's gate and held tasks) on Tools > Staging Guard and in Site Health, with one click to put live back and Undo
+- Production lock: mark the live site once, and every database copy on another domain counts as staging, even when a copied wp-config.php says production
+- Site Health checks that warn when email could still reach real people, when a staging copy is open to anyone, when risky tasks still run and when live payment or mail settings remain on a copy
+- Other Axle plugins ask `AxleUi::environment_type()` ('is this live?'), and this plugin answers staging for a copy it found by lock or hosts, where core says production
 
 ## Install
 
@@ -152,7 +154,7 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-read-only-mode/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Read-Only Mode](https://github.com/aryanjasala/axle-read-only-mode) | Read-only mode for WordPress during migrations and deploys |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-block-restore/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Block Restore](https://github.com/aryanjasala/axle-block-restore) | Restore a single block from an old revision, not the whole post |
 | <img src="https://raw.githubusercontent.com/aryanjasala/activity-log-with-undo/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Activity Log with Undo](https://github.com/aryanjasala/activity-log-with-undo) | An activity log where every change you can reverse has an Undo button |
-| <img src="https://raw.githubusercontent.com/aryanjasala/agent-governance/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Agent Governance](https://github.com/aryanjasala/agent-governance) | Hold risky AI agent calls for approval, preview what they change, and roll back a session |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-agent-approvals/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Agent Approvals](https://github.com/aryanjasala/axle-agent-approvals) | Hold risky AI agent calls for approval, preview what they change, and roll back a session |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-ai-guard/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle AI Guard](https://github.com/aryanjasala/axle-ai-guard) | See and control every AI call your plugins make: cost, data sent, budgets and a kill switch |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-config-sync/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Config Sync](https://github.com/aryanjasala/axle-config-sync) | Keep settings in git, diff them against the live site, apply with a preview and undo |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-leftovers/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Leftovers](https://github.com/aryanjasala/axle-leftovers) | Find what deleted plugins and themes left behind, see who owns it and why, and clean it up with undo |
@@ -160,11 +162,12 @@ Small plugins that each fill one gap in WordPress, all free with no pro version.
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-review/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Review](https://github.com/aryanjasala/axle-review) | Share drafts through private links, collect outside feedback as block Notes, and know when an approval is out of date |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-runtime-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Runtime Doctor](https://github.com/aryanjasala/axle-runtime-doctor) | Check OPcache coverage, the object cache, PHP support and limits, cron and more, with the fix for your host |
 | <img src="https://raw.githubusercontent.com/aryanjasala/axle-smoke-test/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Smoke Test](https://github.com/aryanjasala/axle-smoke-test) | Check key pages after every update or deploy, see what broke and roll it back |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-trash/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Trash](https://github.com/aryanjasala/axle-trash) | Everything WordPress deletes for good goes to a trash first, and comes back with its original ID |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-doctor/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Doctor](https://github.com/aryanjasala/block-doctor) | Scan the site for broken blocks and fix them in bulk, with undo. See which posts use each block before you switch a plugin off |
 | <img src="https://raw.githubusercontent.com/aryanjasala/block-theme-ops/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Block Theme Ops](https://github.com/aryanjasala/block-theme-ops) | Find Site Editor changes that override your theme files, see the diff, reset them, send them to Git, move them to another site or lock them |
 | <img src="https://raw.githubusercontent.com/aryanjasala/role-right-sizer/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Role Right-Sizer](https://github.com/aryanjasala/role-right-sizer) | Recommends the smallest role each user needs, from what they actually do |
 | <img src="https://raw.githubusercontent.com/aryanjasala/update-rehearsal/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Update Rehearsal](https://github.com/aryanjasala/update-rehearsal) | Try plugin, theme, core and PHP updates, a new plugin, or life without one, on a disposable copy of your site in WordPress Playground first |
-| <img src="https://raw.githubusercontent.com/aryanjasala/user-session-manager/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [User Session Manager](https://github.com/aryanjasala/user-session-manager) | See every device signed in, sign out one, and limit sessions per role |
+| <img src="https://raw.githubusercontent.com/aryanjasala/axle-sessions/main/.wordpress-org/icon-128x128.png" alt="" width="32"> | [Axle Sessions](https://github.com/aryanjasala/axle-sessions) | See every device signed in, sign out one, and limit sessions per role |
 
 ## License
 

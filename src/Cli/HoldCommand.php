@@ -46,6 +46,9 @@ final class HoldCommand {
 	/**
 	 * Lists the scheduled tasks and whether each is held.
 	 *
+	 * WP-Cron events and pending Action Scheduler actions, by hook. `pending`
+	 * is how many Action Scheduler actions wait under the hook.
+	 *
 	 * ## OPTIONS
 	 *
 	 * [--format=<format>]
@@ -70,12 +73,13 @@ final class HoldCommand {
 				'status'    => $tasks->is_protected( $hook ) ? 'protected' : ( in_array( $hook, $held, true ) ? 'held' : ( $tasks->is_suggested( $hook ) ? 'suggested' : 'runs' ) ),
 				'owner'     => $tasks->owner( $hook ),
 				'next_run'  => gmdate( 'Y-m-d H:i:s', $row['next'] ),
-				'schedule'  => '' === $row['schedule'] ? 'once' : $row['schedule'],
+				'schedule'  => $row['queue'] && ! $row['count'] ? 'action-scheduler' : ( '' === $row['schedule'] ? 'once' : $row['schedule'] ),
+				'pending'   => $row['queue'],
 				'arguments' => Tasks::summarise_args( $hook, $row['args'] ),
 			);
 		}
 
-		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'hook', 'status', 'owner', 'next_run', 'schedule', 'arguments' ) );
+		\WP_CLI\Utils\format_items( $assoc_args['format'] ?? 'table', $rows, array( 'hook', 'status', 'owner', 'next_run', 'schedule', 'pending', 'arguments' ) );
 	}
 
 	/**
@@ -121,7 +125,8 @@ final class HoldCommand {
 	/**
 	 * Runs a scheduled task once, now, and puts it back on its schedule.
 	 *
-	 * The task may contact the outside service it belongs to.
+	 * For an Action Scheduler hook, the soonest pending action runs. The task
+	 * may contact the outside service it belongs to.
 	 *
 	 * ## OPTIONS
 	 *

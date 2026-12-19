@@ -47,7 +47,8 @@ final class AdminBar implements Service {
 	 * Adds the admin bar and title hooks.
 	 */
 	public function register(): void {
-		add_action( 'admin_bar_menu', array( $this, 'add_node' ), 0 );
+		// After core's menu toggle (priority 0), which phones always show first, and before the WordPress logo (10).
+		add_action( 'admin_bar_menu', array( $this, 'add_node' ), 5 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'add_colour' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'add_colour' ) );
 		add_filter( 'admin_title', array( $this, 'prefix_title' ) );

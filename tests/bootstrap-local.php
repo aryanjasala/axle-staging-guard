@@ -29,3 +29,20 @@ if ( ! function_exists( '_get_cron_array' ) ) {
 		return $GLOBALS['axle_sg_cron'] ?? array();
 	}
 }
+
+if ( ! class_exists( 'ActionScheduler' ) ) {
+	/**
+	 * Enough of Action Scheduler's main class to hand a test's runner to the code.
+	 */
+	class ActionScheduler {
+		/** @var object|null */
+		public static $runner;
+
+		public static function runner() {
+			return self::$runner;
+		}
+	}
+}
+
+defined( 'ARRAY_A' ) || define( 'ARRAY_A', 'ARRAY_A' );
+defined( 'OBJECT' ) || define( 'OBJECT', 'OBJECT' );

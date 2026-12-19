@@ -1,6 +1,6 @@
 <?php
 /**
- * Abilities: environment checks for AI agents and other Abilities API clients.
+ * Abilities: read-only environment checks for AI agents and other Abilities API clients.
  *
  * @package AryanX\Axle\StagingGuard
  */
@@ -8,6 +8,7 @@
 namespace AryanX\Axle\StagingGuard;
 
 use AryanX\Axle\StagingGuard\Admin\SettingsPage;
+use AryanX\Axle\StagingGuard\Changes\Report;
 use AryanX\Axle\StagingGuard\Cron\Hold;
 use AryanX\Axle\StagingGuard\Gate\Gate;
 use AryanX\Axle\StagingGuard\Http\Guard as HttpGuard;
@@ -18,6 +19,13 @@ defined( 'ABSPATH' ) || exit;
 
 /**
  * Registers Axle Staging Guard's abilities on WordPress 6.9 and later.
+ *
+ * Every ability only reads. Nothing that changes a setting, sends email,
+ * clears a list, holds a task, makes a share link or switches test mode can be
+ * called remotely: those stay in wp-admin, behind a nonce and the capability,
+ * and in WP-CLI. Each ability checks a capability, and none returns email
+ * addresses, message bodies, request paths, share link names or anything
+ * secret.
  *
  * The most useful one for an agent is get-environment: "is this the live site,
  * and what happens to email here?", asked before doing anything risky.
@@ -76,6 +84,13 @@ final class Abilities implements Service {
 	private Recipe $test_mode;
 
 	/**
+	 * What changed on this copy.
+	 *
+	 * @var Report
+	 */
+	private Report $changes;
+
+	/**
 	 * Sets up the abilities.
 	 *
 	 * @param Settings    $settings    Saved settings.
@@ -85,8 +100,9 @@ final class Abilities implements Service {
 	 * @param Gate        $gate        The password gate.
 	 * @param Hold        $hold        Holds scheduled tasks.
 	 * @param Recipe      $test_mode   The test-mode recipe.
+	 * @param Report      $changes     What changed on this copy.
 	 */
-	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode ) {
+	public function __construct( Settings $settings, Environment $environment, Guard $mail, HttpGuard $http, Gate $gate, Hold $hold, Recipe $test_mode, Report $changes ) {
 		$this->settings    = $settings;
 		$this->environment = $environment;
 		$this->mail        = $mail;
@@ -94,6 +110,7 @@ final class Abilities implements Service {
 		$this->gate        = $gate;
 		$this->hold        = $hold;
 		$this->test_mode   = $test_mode;
+		$this->changes     = $changes;
 	}
 
 	/**
@@ -126,7 +143,7 @@ final class Abilities implements Service {
 	}
 
 	/**
-	 * Registers the abilities.
+	 * Registers the abilities. Read-only, every one.
 	 */
 	public function register_abilities(): void {
 		$can_manage = static function (): bool {
@@ -175,95 +192,6 @@ final class Abilities implements Service {
 		);
 
 		$this->ability(
-			'get-mail-log',
-			__( 'List stopped email', 'axle-staging-guard' ),
-			__( 'Email this copy blocked or redirected, newest first: recipients, subject and what happened. Bodies only when the site keeps them.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'limit' => array(
-						'type'    => 'integer',
-						'minimum' => 1,
-						'maximum' => 100,
-						'default' => 20,
-					),
-				),
-				'additionalProperties' => false,
-				'default'              => array(),
-			),
-			array(
-				'type'  => 'array',
-				'items' => array(
-					'type'       => 'object',
-					'properties' => array(
-						'time'      => array( 'type' => 'string' ),
-						'to'        => array( 'type' => 'string' ),
-						'subject'   => array( 'type' => 'string' ),
-						'action'    => array(
-							'type' => 'string',
-							'enum' => array( 'blocked', 'redirected', 'partly_blocked' ),
-						),
-						'delivered' => array( 'type' => 'string' ),
-						'body'      => array( 'type' => 'string' ),
-					),
-				),
-			),
-			array( $this, 'get_mail_log' ),
-			$can_manage,
-			array(
-				'readonly'   => true,
-				'idempotent' => true,
-			)
-		);
-
-		$this->ability(
-			'get-http-log',
-			__( 'List stopped outgoing requests', 'axle-staging-guard' ),
-			__( 'Outgoing requests to other services this copy blocked or recorded, most recent first: method, host, path without query string, the plugin or theme that made the call and how many times it happened.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'limit' => array(
-						'type'    => 'integer',
-						'minimum' => 1,
-						'maximum' => 100,
-						'default' => 20,
-					),
-				),
-				'additionalProperties' => false,
-				'default'              => array(),
-			),
-			array(
-				'type'  => 'array',
-				'items' => array(
-					'type'       => 'object',
-					'properties' => array(
-						'time'       => array( 'type' => 'string' ),
-						'first_seen' => array( 'type' => 'string' ),
-						'method'     => array( 'type' => 'string' ),
-						'host'       => array( 'type' => 'string' ),
-						'path'       => array( 'type' => 'string' ),
-						'action'     => array(
-							'type' => 'string',
-							'enum' => array( 'blocked', 'logged' ),
-						),
-						'caller'     => array(
-							'type'        => 'string',
-							'description' => 'plugin:slug, mu-plugin:slug or theme:slug. Empty when it could not be found.',
-						),
-						'count'      => array( 'type' => 'integer' ),
-					),
-				),
-			),
-			array( $this, 'get_http_log' ),
-			$can_manage,
-			array(
-				'readonly'   => true,
-				'idempotent' => true,
-			)
-		);
-
-		$this->ability(
 			'test-url',
 			__( 'Test a URL', 'axle-staging-guard' ),
 			__( 'Says what would happen to an outgoing request to a URL on this copy: allowed, logged or blocked, and why. Nothing is sent and nothing is recorded. Use it before running something that calls an outside service.', 'axle-staging-guard' ),
@@ -303,98 +231,6 @@ final class Abilities implements Service {
 		);
 
 		$this->ability(
-			'send-test-email',
-			__( 'Send a test email', 'axle-staging-guard' ),
-			__( 'Sends a short test email and reports what Axle Staging Guard did with it: blocked, redirected, partly blocked, sent or failed. On the live site it really sends.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'to' => array(
-						'type'   => 'string',
-						'format' => 'email',
-					),
-				),
-				'required'             => array( 'to' ),
-				'additionalProperties' => false,
-			),
-			array(
-				'type'       => 'object',
-				'properties' => array(
-					'result' => array(
-						'type' => 'string',
-						'enum' => array( 'blocked', 'redirected', 'partly_blocked', 'sent', 'failed' ),
-					),
-				),
-			),
-			array( $this, 'send_test_email' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => false,
-			)
-		);
-
-		$this->register_gate_abilities( $can_manage );
-		$this->register_task_abilities( $can_manage );
-		$this->register_test_mode_abilities( $can_manage );
-
-		$this->ability(
-			'clear-log',
-			__( 'Clear a list', 'axle-staging-guard' ),
-			__( 'Removes every entry from the stopped email list, the stopped request list, the held task list, or all three. The email, requests and tasks themselves are not affected. It cannot be undone.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'list' => array(
-						'type' => 'string',
-						'enum' => array( 'mail', 'http', 'held', 'all' ),
-					),
-				),
-				'required'             => array( 'list' ),
-				'additionalProperties' => false,
-			),
-			array(
-				'type'       => 'object',
-				'properties' => array(
-					'removed' => array( 'type' => 'integer' ),
-				),
-			),
-			array( $this, 'clear_log' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => true,
-				'idempotent'  => true,
-			)
-		);
-	}
-
-	/**
-	 * Registers the password gate abilities.
-	 *
-	 * @param callable $can_manage Permission callback.
-	 */
-	private function register_gate_abilities( callable $can_manage ): void {
-		$link = array(
-			'type'       => 'object',
-			'properties' => array(
-				'id'        => array( 'type' => 'string' ),
-				'name'      => array( 'type' => 'string' ),
-				'status'    => array(
-					'type' => 'string',
-					'enum' => array( 'works', 'expired' ),
-				),
-				'expires'   => array( 'type' => 'string' ),
-				'last_used' => array(
-					'type'        => 'string',
-					'description' => 'Empty when the link was never used.',
-				),
-				'visits'    => array( 'type' => 'integer' ),
-			),
-		);
-
-		$this->ability(
 			'get-gate',
 			__( 'Get the password gate', 'axle-staging-guard' ),
 			__( 'Whether the password gate is on for this copy of the site, whether a password is set, and how many share links work. The gate never runs on the live site.', 'axle-staging-guard' ),
@@ -425,46 +261,36 @@ final class Abilities implements Service {
 		);
 
 		$this->ability(
-			'set-gate',
-			__( 'Turn the password gate on or off', 'axle-staging-guard' ),
-			__( 'Turns the password gate on or off, and can set or change the shared password. Turning it on needs a password. On the live site it is saved but does nothing.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'enabled'  => array( 'type' => 'boolean' ),
-					'password' => array(
-						'type'        => 'string',
-						'description' => 'Optional. Sets or changes the shared password. Stored hashed.',
-					),
-				),
-				'required'             => array( 'enabled' ),
-				'additionalProperties' => false,
-			),
+			'get-changes',
+			__( 'Get what changed on this copy', 'axle-staging-guard' ),
+			__( 'The settings, plugins, theme, roles and edited posts that changed on this copy since its first request. Setting values are left out. Names that look like secrets are marked hidden. Empty on the live site.', 'axle-staging-guard' ),
+			array(),
 			array(
 				'type'       => 'object',
 				'properties' => array(
-					'active' => array( 'type' => 'boolean' ),
+					'tracked' => array( 'type' => 'boolean' ),
+					'since'   => array( 'type' => 'string' ),
+					'total'   => array( 'type' => 'integer' ),
+					'options' => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'object' ),
+					),
+					'plugins' => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'object' ),
+					),
+					'theme'   => array( 'type' => array( 'object', 'null' ) ),
+					'roles'   => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'object' ),
+					),
+					'content' => array(
+						'type'  => 'array',
+						'items' => array( 'type' => 'object' ),
+					),
 				),
 			),
-			array( $this, 'set_gate' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => true,
-			)
-		);
-
-		$this->ability(
-			'list-gate-links',
-			__( 'List share links', 'axle-staging-guard' ),
-			__( 'The share links for the password gate, newest first: name, whether it works, when it expires and when it was last used. The address itself is only returned when a link is made.', 'axle-staging-guard' ),
-			array(),
-			array(
-				'type'  => 'array',
-				'items' => $link,
-			),
-			array( $this, 'list_gate_links' ),
+			array( $this, 'get_changes' ),
 			$can_manage,
 			array(
 				'readonly'   => true,
@@ -472,81 +298,6 @@ final class Abilities implements Service {
 			)
 		);
 
-		$this->ability(
-			'create-gate-link',
-			__( 'Create a share link', 'axle-staging-guard' ),
-			__( 'Makes a named share link that lets one person past the password gate for 1 to 30 days. Returns the address. Anyone who has it can see the site until it expires or is revoked.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'name' => array(
-						'type'        => 'string',
-						'description' => 'Who it is for, such as "For Priya at the client".',
-					),
-					'days' => array(
-						'type'    => 'integer',
-						'minimum' => 1,
-						'maximum' => 30,
-						'default' => 7,
-					),
-				),
-				'required'             => array( 'name' ),
-				'additionalProperties' => false,
-			),
-			array(
-				'type'       => 'object',
-				'properties' => array(
-					'id'      => array( 'type' => 'string' ),
-					'url'     => array(
-						'type'   => 'string',
-						'format' => 'uri',
-					),
-					'expires' => array( 'type' => 'string' ),
-				),
-			),
-			array( $this, 'create_gate_link' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => false,
-			)
-		);
-
-		$this->ability(
-			'revoke-gate-link',
-			__( 'Revoke a share link', 'axle-staging-guard' ),
-			__( 'Revokes a share link. The person who had it is out on their next page view. It cannot be undone, but a new link can be made.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'id' => array( 'type' => 'string' ),
-				),
-				'required'             => array( 'id' ),
-				'additionalProperties' => false,
-			),
-			array(
-				'type'       => 'object',
-				'properties' => array(
-					'revoked' => array( 'type' => 'boolean' ),
-				),
-			),
-			array( $this, 'revoke_gate_link' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => true,
-				'idempotent'  => true,
-			)
-		);
-	}
-
-	/**
-	 * Registers the scheduled task abilities.
-	 *
-	 * @param callable $can_manage Permission callback.
-	 */
-	private function register_task_abilities( callable $can_manage ): void {
 		$this->ability(
 			'list-held-tasks',
 			__( 'List held scheduled tasks', 'axle-staging-guard' ),
@@ -594,44 +345,6 @@ final class Abilities implements Service {
 			)
 		);
 
-		$this->ability(
-			'hold-task',
-			__( 'Hold or release a scheduled task', 'axle-staging-guard' ),
-			__( 'Holds a scheduled task on this copy so it does not run, or releases it so it runs normally. WordPress clean-up, privacy and recovery tasks are protected and cannot be held.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'hook' => array( 'type' => 'string' ),
-					'held' => array( 'type' => 'boolean' ),
-				),
-				'required'             => array( 'hook', 'held' ),
-				'additionalProperties' => false,
-			),
-			array(
-				'type'       => 'object',
-				'properties' => array(
-					'held' => array(
-						'type'  => 'array',
-						'items' => array( 'type' => 'string' ),
-					),
-				),
-			),
-			array( $this, 'hold_task' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => true,
-			)
-		);
-	}
-
-	/**
-	 * Registers the test-mode abilities.
-	 *
-	 * @param callable $can_manage Permission callback.
-	 */
-	private function register_test_mode_abilities( callable $can_manage ): void {
 		$item_schema = array(
 			'type'       => 'object',
 			'properties' => array(
@@ -640,11 +353,11 @@ final class Abilities implements Service {
 				'ticked' => array( 'type' => 'boolean' ),
 				'mode'   => array(
 					'type'        => 'string',
-					'description' => 'test, live or missing (the plugin has no saved settings here).',
+					'description' => 'What the plugin itself reads now: test, live, off (still on its live account and kept off this copy) or missing (not set up here).',
 				),
 				'state'  => array(
 					'type'        => 'string',
-					'description' => 'none, pending, applied, skipped or undone on this copy.',
+					'description' => 'none, pending, applied, skipped, held, failed (written but the plugin still reads live), missing or undone on this copy.',
 				),
 			),
 		);
@@ -671,305 +384,6 @@ final class Abilities implements Service {
 				'idempotent' => true,
 			)
 		);
-
-		$this->ability(
-			'set-test-mode-recipe',
-			__( 'Set the test-mode recipe', 'axle-staging-guard' ),
-			__( 'Chooses which items every copy of this site switches to test mode on its first request. Do this on the live site: it changes nothing there, and the choice travels with every copy of the database. Items the caller does not manage keep their current choice.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'items' => array(
-						'type'  => 'array',
-						'items' => array( 'type' => 'string' ),
-					),
-				),
-				'required'             => array( 'items' ),
-				'additionalProperties' => false,
-			),
-			$items_out,
-			array( $this, 'set_test_mode_recipe' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => true,
-			)
-		);
-
-		$this->ability(
-			'apply-test-mode',
-			__( 'Switch ticked items to test mode now', 'axle-staging-guard' ),
-			__( 'Switches the ticked items that have not been switched yet on this copy to test mode, keeping the old values for undo. Refused on the live site.', 'axle-staging-guard' ),
-			array(),
-			$items_out,
-			array( $this, 'apply_test_mode' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => false,
-				'idempotent'  => true,
-			)
-		);
-
-		$this->ability(
-			'undo-test-mode',
-			__( 'Undo a test-mode switch', 'axle-staging-guard' ),
-			__( 'Puts one item back to what it was before this copy switched it, which means live keys are used again on this copy.', 'axle-staging-guard' ),
-			array(
-				'type'                 => 'object',
-				'properties'           => array(
-					'id' => array( 'type' => 'string' ),
-				),
-				'required'             => array( 'id' ),
-				'additionalProperties' => false,
-			),
-			$items_out,
-			array( $this, 'undo_test_mode' ),
-			$can_manage,
-			array(
-				'readonly'    => false,
-				'destructive' => true,
-				'idempotent'  => true,
-			)
-		);
-	}
-
-	/**
-	 * Ability: the test-mode items.
-	 *
-	 * @return array
-	 */
-	public function list_test_mode(): array {
-		return array( 'items' => $this->test_mode->items() );
-	}
-
-	/**
-	 * Ability: choose the ticked items.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array
-	 */
-	public function set_test_mode_recipe( $input = null ): array {
-		$this->test_mode->save( array_map( 'strval', (array) ( ( (array) $input )['items'] ?? array() ) ) );
-
-		return $this->list_test_mode();
-	}
-
-	/**
-	 * Ability: switch the pending items now.
-	 *
-	 * @return array|\WP_Error
-	 */
-	public function apply_test_mode() {
-		if ( ! $this->environment->is_guarded() ) {
-			return new \WP_Error( 'axle_staging_guard_test_mode_live', __( 'This is the live site, so nothing is switched to test mode here.', 'axle-staging-guard' ), array( 'status' => 409 ) );
-		}
-
-		$this->test_mode->apply_pending();
-
-		return $this->list_test_mode();
-	}
-
-	/**
-	 * Ability: undo one item.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
-	 */
-	public function undo_test_mode( $input = null ) {
-		$id      = sanitize_key( (string) ( ( (array) $input )['id'] ?? '' ) );
-		$adapter = TestMode\Adapters::get( $id );
-
-		if ( null === $adapter || ! TestMode\Adapters::user_can( $id, $adapter ) ) {
-			return new \WP_Error( 'axle_staging_guard_test_mode_unknown', __( 'That is not a known item.', 'axle-staging-guard' ), array( 'status' => 404 ) );
-		}
-
-		$result = $this->test_mode->undo( $id );
-
-		return is_wp_error( $result ) ? $result : $this->list_test_mode();
-	}
-
-	/**
-	 * Ability: the gate's state.
-	 *
-	 * @return array
-	 */
-	public function get_gate(): array {
-		return array(
-			'active'       => $this->gate->is_active(),
-			'switched_on'  => (bool) $this->settings->get( 'gate_enabled' ),
-			'password_set' => $this->gate->has_password(),
-			'allowed_ips'  => $this->gate->open_ips(),
-			'open_paths'   => $this->gate->open_paths(),
-			'active_links' => count(
-				array_filter(
-					$this->gate->links()->all(),
-					function ( array $link ): bool {
-						return $this->gate->links()->is_active( $link );
-					}
-				)
-			),
-		);
-	}
-
-	/**
-	 * Ability: turn the gate on or off.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
-	 */
-	public function set_gate( $input = null ) {
-		$input = (array) $input;
-
-		if ( isset( $input['password'] ) && '' !== (string) $input['password'] ) {
-			$result = $this->gate->set_password( (string) $input['password'] );
-			if ( is_wp_error( $result ) ) {
-				return $result;
-			}
-		}
-
-		if ( ! empty( $input['enabled'] ) ) {
-			$result = $this->gate->enable();
-			if ( is_wp_error( $result ) ) {
-				return $result;
-			}
-		} else {
-			$this->gate->disable();
-		}
-
-		return array( 'active' => $this->gate->is_active() );
-	}
-
-	/**
-	 * Ability: the share links.
-	 *
-	 * @return array[]
-	 */
-	public function list_gate_links(): array {
-		$store = $this->gate->links();
-
-		return array_map(
-			static function ( array $link ) use ( $store ): array {
-				return array(
-					'id'        => $link['id'],
-					'name'      => $link['name'],
-					'status'    => $store->is_active( $link ) ? 'works' : 'expired',
-					'expires'   => gmdate( 'c', $link['expires'] ),
-					'last_used' => $link['last_used'] > 0 ? gmdate( 'c', $link['last_used'] ) : '',
-					'visits'    => $link['uses'],
-				);
-			},
-			$store->all()
-		);
-	}
-
-	/**
-	 * Ability: make a share link.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
-	 */
-	public function create_gate_link( $input = null ) {
-		$input = (array) $input;
-		$link  = $this->gate->links()->create( (string) ( $input['name'] ?? '' ), (int) ( $input['days'] ?? 7 ), get_current_user_id() );
-
-		if ( is_wp_error( $link ) ) {
-			return $link;
-		}
-
-		return array(
-			'id'      => $link['id'],
-			'url'     => $this->gate->links()->url( $link ),
-			'expires' => gmdate( 'c', $link['expires'] ),
-		);
-	}
-
-	/**
-	 * Ability: revoke a share link.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array
-	 */
-	public function revoke_gate_link( $input = null ): array {
-		return array( 'revoked' => $this->gate->links()->revoke( sanitize_key( (string) ( ( (array) $input )['id'] ?? '' ) ) ) );
-	}
-
-	/**
-	 * Ability: held tasks.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array
-	 */
-	public function list_held_tasks( $input = null ): array {
-		$limit = max( 1, min( 100, (int) ( ( (array) $input )['limit'] ?? 20 ) ) );
-
-		return array(
-			'held' => $this->hold->tasks()->held(),
-			'log'  => array_map(
-				static function ( array $entry ): array {
-					return array(
-						'time'      => gmdate( 'c', $entry['time'] ),
-						'hook'      => $entry['hook'],
-						'owner'     => $entry['owner'],
-						'due'       => $entry['due'] > 0 ? gmdate( 'c', $entry['due'] ) : '',
-						'arguments' => $entry['args'],
-					);
-				},
-				$this->hold->log()->all( $limit )
-			),
-		);
-	}
-
-	/**
-	 * Ability: hold or release a task.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
-	 */
-	public function hold_task( $input = null ) {
-		$input = (array) $input;
-		$hook  = sanitize_text_field( (string) ( $input['hook'] ?? '' ) );
-		$held  = (array) $this->settings->get( 'cron_held' );
-
-		if ( '' === $hook ) {
-			return new \WP_Error( 'axle_staging_guard_invalid_hook', __( 'Give the name of a scheduled task.', 'axle-staging-guard' ), array( 'status' => 400 ) );
-		}
-
-		if ( ! empty( $input['held'] ) && $this->hold->tasks()->is_protected( $hook ) ) {
-			return new \WP_Error( 'axle_staging_guard_protected_hook', __( 'That task is protected: WordPress needs it, so it cannot be held.', 'axle-staging-guard' ), array( 'status' => 400 ) );
-		}
-
-		$held = ! empty( $input['held'] ) ? array_merge( $held, array( $hook ) ) : array_diff( $held, array( $hook ) );
-
-		return array( 'held' => $this->hold->save( $held, array( $hook ) ) );
-	}
-
-	/**
-	 * Ability: clear a list.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
-	 */
-	public function clear_log( $input = null ) {
-		$list    = (string) ( ( (array) $input )['list'] ?? '' );
-		$removed = 0;
-
-		if ( ! in_array( $list, array( 'mail', 'http', 'held', 'all' ), true ) ) {
-			return new \WP_Error( 'axle_staging_guard_invalid_list', __( 'Choose mail, http, held or all.', 'axle-staging-guard' ), array( 'status' => 400 ) );
-		}
-
-		if ( 'mail' === $list || 'all' === $list ) {
-			$removed += $this->mail->log()->clear();
-		}
-		if ( 'http' === $list || 'all' === $list ) {
-			$removed += $this->http->log()->clear();
-		}
-		if ( 'held' === $list || 'all' === $list ) {
-			$removed += $this->hold->log()->clear();
-		}
-
-		return array( 'removed' => $removed );
 	}
 
 	/**
@@ -992,56 +406,6 @@ final class Abilities implements Service {
 			'email_detail' => $guarded && current_user_can( SettingsPage::capability() ) ? $this->mail->describe() : '',
 			'http'         => $guarded ? (string) $this->http->policy()['mode'] : 'allow',
 			'noindex'      => $guarded && (bool) $this->settings->get( 'noindex' ),
-		);
-	}
-
-	/**
-	 * Ability: stopped email.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array[]
-	 */
-	public function get_mail_log( $input = null ): array {
-		$limit = max( 1, min( 100, (int) ( ( (array) $input )['limit'] ?? 20 ) ) );
-
-		return array_map(
-			static function ( array $entry ): array {
-				return array(
-					'time'      => gmdate( 'c', (int) $entry['time'] ),
-					'to'        => (string) $entry['to'],
-					'subject'   => (string) $entry['subject'],
-					'action'    => (string) $entry['action'],
-					'delivered' => (string) $entry['delivered'],
-					'body'      => (string) $entry['body'],
-				);
-			},
-			$this->mail->log()->all( $limit )
-		);
-	}
-
-	/**
-	 * Ability: stopped outgoing requests.
-	 *
-	 * @param array|null $input Ability input.
-	 * @return array[]
-	 */
-	public function get_http_log( $input = null ): array {
-		$limit = max( 1, min( 100, (int) ( ( (array) $input )['limit'] ?? 20 ) ) );
-
-		return array_map(
-			static function ( array $entry ): array {
-				return array(
-					'time'       => gmdate( 'c', (int) $entry['time'] ),
-					'first_seen' => gmdate( 'c', (int) $entry['first'] ),
-					'method'     => (string) $entry['method'],
-					'host'       => (string) $entry['host'],
-					'path'       => (string) $entry['path'],
-					'action'     => (string) $entry['action'],
-					'caller'     => (string) $entry['caller'],
-					'count'      => (int) $entry['count'],
-				);
-			},
-			$this->http->log()->all( $limit )
 		);
 	}
 
@@ -1074,18 +438,114 @@ final class Abilities implements Service {
 	}
 
 	/**
-	 * Ability: sends a test email.
+	 * Ability: the gate's state.
 	 *
-	 * @param array|null $input Ability input.
-	 * @return array|\WP_Error
+	 * @return array
 	 */
-	public function send_test_email( $input = null ) {
-		$to = sanitize_email( (string) ( ( (array) $input )['to'] ?? '' ) );
-		if ( ! is_email( $to ) ) {
-			return new \WP_Error( 'axle_staging_guard_invalid_email', __( 'That is not a valid email address.', 'axle-staging-guard' ) );
+	public function get_gate(): array {
+		return array(
+			'active'       => $this->gate->is_active(),
+			'switched_on'  => (bool) $this->settings->get( 'gate_enabled' ),
+			'password_set' => $this->gate->has_password(),
+			'allowed_ips'  => $this->gate->open_ips(),
+			'open_paths'   => $this->gate->open_paths(),
+			'active_links' => count(
+				array_filter(
+					$this->gate->links()->all(),
+					function ( array $link ): bool {
+						return $this->gate->links()->is_active( $link );
+					}
+				)
+			),
+		);
+	}
+
+	/**
+	 * Ability: what changed on this copy. No option values.
+	 *
+	 * @return array
+	 */
+	public function get_changes(): array {
+		$report = $this->environment->is_guarded() ? $this->changes->compute() : array();
+
+		if ( ! $report ) {
+			return array(
+				'tracked' => false,
+				'since'   => '',
+				'total'   => 0,
+				'options' => array(),
+				'plugins' => array(),
+				'theme'   => null,
+				'roles'   => array(),
+				'content' => array(),
+			);
 		}
 
-		return array( 'result' => $this->mail->send_test( $to ) );
+		return array(
+			'tracked' => true,
+			'since'   => gmdate( 'c', (int) $report['since'] ),
+			'total'   => Report::count( $report ),
+			'options' => array_map(
+				static function ( array $row ): array {
+					return array(
+						'name'   => $row['name'],
+						'change' => $row['change'],
+						'secret' => $row['secret'],
+					);
+				},
+				$report['options']
+			),
+			'plugins' => $report['plugins'],
+			'theme'   => $report['theme'],
+			'roles'   => $report['roles'],
+			'content' => array_map(
+				static function ( array $row ): array {
+					return array(
+						'id'          => $row['id'],
+						'title'       => $row['title'],
+						'type'        => $row['type'],
+						'site_editor' => $row['site_editor'],
+						'modified'    => gmdate( 'c', $row['modified'] ),
+					);
+				},
+				$report['content']
+			),
+		);
+	}
+
+	/**
+	 * Ability: held tasks.
+	 *
+	 * @param array|null $input Ability input.
+	 * @return array
+	 */
+	public function list_held_tasks( $input = null ): array {
+		$limit = max( 1, min( 100, (int) ( ( (array) $input )['limit'] ?? 20 ) ) );
+
+		return array(
+			'held' => $this->hold->tasks()->held(),
+			'log'  => array_map(
+				static function ( array $entry ): array {
+					return array(
+						'time'      => gmdate( 'c', $entry['time'] ),
+						'hook'      => $entry['hook'],
+						'owner'     => $entry['owner'],
+						'due'       => $entry['due'] > 0 ? gmdate( 'c', $entry['due'] ) : '',
+						'arguments' => $entry['args'],
+					);
+				},
+				$this->hold->log()->all( $limit )
+			),
+		);
+	}
+
+	/**
+	 * Ability: the test-mode items.
+	 *
+	 * @return array
+	 */
+	public function list_test_mode(): array {
+		return array( 'items' => $this->test_mode->items() );
 	}
 
 	/**

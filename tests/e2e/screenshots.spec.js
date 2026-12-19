@@ -81,8 +81,8 @@ test.describe( 'Screenshots', () => {
 
 	test( '2: Tools > Staging Guard, with email, outgoing calls and test mode on every copy', async ( { page } ) => {
 		await page.goto( '/wp-admin/tools.php?page=axle-staging-guard' );
-		await expect( page.locator( '#asg-test-mode' ) ).toContainText( 'Stripe for WooCommerce' );
-		await expect( page.locator( '.asg-test-results' ) ).toContainText( 'Switched to test mode' );
+		await expect( page.locator( '#axle-sg-test-mode' ) ).toContainText( 'Stripe for WooCommerce' );
+		await expect( page.locator( '.axle-sg-test-results' ) ).toContainText( 'Switched to test mode' );
 		await shot( page, 2, { fullPage: true } );
 	} );
 
@@ -98,19 +98,19 @@ test.describe( 'Screenshots', () => {
 
 	test( '4: share links, named and timed', async ( { page } ) => {
 		await page.goto( '/wp-admin/tools.php?page=axle-staging-guard&tab=gate' );
-		await expect( page.locator( '.asg-link-row' ) ).toHaveCount( 2 );
+		await expect( page.locator( '.axle-sg-link-row' ) ).toHaveCount( 2 );
 		await shot( page, 4, { fullPage: true } );
 	} );
 
 	test( '5: scheduled tasks, with the ones held on staging', async ( { page } ) => {
 		await page.goto( '/wp-admin/tools.php?page=axle-staging-guard&tab=tasks' );
-		await expect( page.locator( '.asg-held-row' ) ).toHaveCount( 1 );
+		await expect( page.locator( '.axle-sg-held-row' ) ).toHaveCount( 1 );
 		await shot( page, 5, { fullPage: true } );
 	} );
 
 	test( '6: the email log and tools on the Logs tab', async ( { page } ) => {
 		await page.goto( '/wp-admin/tools.php?page=axle-staging-guard&tab=logs' );
-		await expect( page.locator( '.asg-log__row' ) ).toHaveCount( 3 );
+		await expect( page.locator( '.axle-sg-log__row' ) ).toHaveCount( 3 );
 		await shot( page, 6, { fullPage: true } );
 	} );
 } );

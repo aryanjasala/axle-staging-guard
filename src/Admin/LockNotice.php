@@ -13,14 +13,15 @@ use AryanX\Axle\StagingGuard\Service;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Shows a notice on every admin screen while this copy counts as staging
+ * Shows a notice on Tools > Staging Guard while this copy counts as staging
  * because the production lock was set on another domain.
  *
  * That is exactly right for a database copy on staging. It is wrong when the
  * live site's own address changed (www to the bare domain, a new domain, a
  * mapped domain on multisite): then live email is blocked and search engines
- * are asked to stay away. The notice makes that impossible to miss. Each user
- * can dismiss it for the current domain.
+ * are asked to stay away. The coloured admin bar and Site Health say so on
+ * every screen; this notice explains it on the plugin's own screen, and only
+ * there. Each user can dismiss it for the current domain.
  */
 final class LockNotice implements Service {
 
@@ -49,7 +50,6 @@ final class LockNotice implements Service {
 	 */
 	public function register(): void {
 		add_action( 'admin_notices', array( $this, 'render' ) );
-		add_action( 'network_admin_notices', array( $this, 'render' ) );
 		add_action( 'admin_post_' . self::ACTION, array( $this, 'dismiss' ) );
 	}
 
@@ -61,6 +61,12 @@ final class LockNotice implements Service {
 			return;
 		}
 
+		// Only on this plugin's own screen, never across wp-admin.
+		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+		if ( ! $screen || 'tools_page_' . SettingsPage::SLUG !== $screen->id ) {
+			return;
+		}
+
 		$dismissed = (string) get_user_meta( get_current_user_id(), self::USER_META, true );
 		if ( hash_equals( Environment::hash( $this->environment->domain() ), $dismissed ) ) {
 			return;
@@ -69,17 +75,17 @@ final class LockNotice implements Service {
 		$dismiss = wp_nonce_url( admin_url( 'admin-post.php?action=' . self::ACTION ), self::ACTION );
 
 		printf(
-			'<div class="notice notice-warning asg-lock-notice" role="alert"><p><strong>%1$s</strong> %2$s</p><p><a class="button button-primary" href="%3$s">%4$s</a> <a class="button" href="%5$s">%6$s</a></p></div>',
+			'<div class="notice notice-warning is-dismissible axle-sg-lock-notice" role="alert"><p><strong>%1$s</strong> %2$s</p><p><a class="button button-primary" href="%3$s">%4$s</a> <a class="button" href="%5$s">%6$s</a></p></div>',
 			esc_html__( 'Axle Staging Guard treats this site as staging.', 'axle-staging-guard' ),
 			esc_html(
 				sprintf(
 					/* translators: %s: domain name. */
-					__( 'The production lock was set on a different domain, so email from %s is held back and search engines are asked to stay away. That is right for a staging copy. If this is the live site and its address changed, lock it to this domain on Tools > Staging Guard.', 'axle-staging-guard' ),
+					__( 'The production lock was set on a different domain, so email from %s is held back and search engines are asked to stay away. That is right for a staging copy. If this is the live site and its address changed, lock it to this domain under Production lock.', 'axle-staging-guard' ),
 					$this->environment->domain()
 				)
 			),
-			esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG ) ),
-			esc_html__( 'Open Axle Staging Guard', 'axle-staging-guard' ),
+			esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG . '#axle-sg-lock' ) ),
+			esc_html__( 'Go to the production lock', 'axle-staging-guard' ),
 			esc_url( $dismiss ),
 			esc_html__( 'This is staging, hide this', 'axle-staging-guard' )
 		);

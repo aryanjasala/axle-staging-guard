@@ -18,6 +18,9 @@ const gated = ( extra = '' ) => {
 // A visitor with no login and no cookies.
 const visitor = () => playwrightRequest.newContext( { baseURL: BASE_URL, storageState: { cookies: [], origins: [] }, maxRedirects: 0 } );
 
+// The nonce of the gate form. Newer WordPress prints attributes in a different order, so find the field first.
+const gateNonce = ( html ) => html.match( /<input[^>]*name="axle_gate_nonce"[^>]*>/ )[ 0 ].match( /value="([^"]+)"/ )[ 1 ];
+
 const settings = () => JSON.parse( wpEval( `echo wp_json_encode( get_option( '${ OPTION }' ) );` ) );
 
 test.describe( 'Password gate', () => {
@@ -46,7 +49,7 @@ test.describe( 'Password gate', () => {
 		await page.goto( PAGE );
 		await expect( page.getByRole( 'link', { name: 'Password gate' } ).first() ).toHaveAttribute( 'aria-current', 'page' );
 		await expect( page.locator( '.axle-stat' ).first() ).toContainText( 'Off' );
-		await expect( page.locator( '.asg-links .axle-empty' ) ).toContainText( 'No share links yet' );
+		await expect( page.locator( '.axle-sg-links .axle-empty' ) ).toContainText( 'No share links yet' );
 
 		// Turning it on without a password says what to do and changes nothing.
 		await page.getByLabel( 'Ask for a password before showing this copy' ).check();
@@ -56,15 +59,15 @@ test.describe( 'Password gate', () => {
 
 		// A short password is refused before anything is saved.
 		await page.getByLabel( 'Ask for a password before showing this copy' ).check();
-		await page.locator( '#asg-gate-password' ).fill( 'short' );
+		await page.locator( '#axle-sg-gate-password' ).fill( 'short' );
 		await page.getByRole( 'button', { name: 'Save gate settings' } ).click();
 		await expect( page.locator( '.notice-error' ) ).toContainText( 'at least 8 characters' );
 		expect( settings().gate_hash ).toBe( '' );
 
 		await page.getByLabel( 'Ask for a password before showing this copy' ).check();
-		await page.locator( '#asg-gate-password' ).fill( PASSWORD );
-		await page.locator( '#asg-gate-ips' ).fill( '203.0.113.0/24\nnot an address' );
-		await page.locator( '#asg-gate-paths' ).fill( 'health\n/webhooks/*' );
+		await page.locator( '#axle-sg-gate-password' ).fill( PASSWORD );
+		await page.locator( '#axle-sg-gate-ips' ).fill( '203.0.113.0/24\nnot an address' );
+		await page.locator( '#axle-sg-gate-paths' ).fill( 'health\n/webhooks/*' );
 		await page.getByRole( 'button', { name: 'Save gate settings' } ).click();
 
 		const notice = page.locator( '.notice-success' );
@@ -103,16 +106,21 @@ test.describe( 'Password gate', () => {
 		expect( ( await anyone.get( '/wp-login.php' ) ).status() ).toBe( 200 );
 
 		// Wrong password: the screen says so and counts the try.
-		const nonce = ( await ( await anyone.get( '/' ) ).text() ).match( /name="_wpnonce" value="([^"]+)"/ )[ 1 ];
-		const wrong = await anyone.post( '/', { form: { axle_gate_password: 'nope', _wpnonce: nonce } } );
+		const nonce = gateNonce( await ( await anyone.get( '/' ) ).text() );
+		const wrong = await anyone.post( '/', { form: { axle_gate_password: 'nope', axle_gate_nonce: nonce } } );
 		expect( wrong.status() ).toBe( 401 );
 		expect( await wrong.text() ).toContain( 'That password is not right.' );
 
 		// A stale form is not counted against the visitor.
-		const stale = await anyone.post( '/', { form: { axle_gate_password: PASSWORD, _wpnonce: 'bad' } } );
+		const stale = await anyone.post( '/', { form: { axle_gate_password: PASSWORD, axle_gate_nonce: 'bad' } } );
 		expect( await stale.text() ).toContain( 'open for too long' );
 
-		const right = await anyone.post( '/hello-world/', { form: { axle_gate_password: PASSWORD, _wpnonce: nonce } } );
+		// Without the form's nonce nothing is checked, not even the right password.
+		const bare = await anyone.post( '/', { form: { axle_gate_password: PASSWORD } } );
+		expect( bare.status() ).toBe( 401 );
+		expect( bare.headers()[ 'set-cookie' ] ).toBeUndefined();
+
+		const right = await anyone.post( '/hello-world/', { form: { axle_gate_password: PASSWORD, axle_gate_nonce: nonce } } );
 		expect( right.status() ).toBe( 303 );
 		expect( right.headers()[ 'set-cookie' ] ).toMatch( /httponly/i );
 		expect( right.headers().location ).toContain( '/hello-world/' );
@@ -123,12 +131,12 @@ test.describe( 'Password gate', () => {
 	test( 'five wrong passwords lock an address out, even for the right one', async () => {
 		gated();
 		const anyone = await visitor();
-		const nonce = ( await ( await anyone.get( '/' ) ).text() ).match( /name="_wpnonce" value="([^"]+)"/ )[ 1 ];
+		const nonce = gateNonce( await ( await anyone.get( '/' ) ).text() );
 
 		for ( let i = 0; i < 5; i++ ) {
-			await anyone.post( '/', { form: { axle_gate_password: 'wrong ' + i, _wpnonce: nonce } } );
+			await anyone.post( '/', { form: { axle_gate_password: 'wrong ' + i, axle_gate_nonce: nonce } } );
 		}
-		const locked = await anyone.post( '/', { form: { axle_gate_password: PASSWORD, _wpnonce: nonce } } );
+		const locked = await anyone.post( '/', { form: { axle_gate_password: PASSWORD, axle_gate_nonce: nonce } } );
 		expect( locked.status() ).toBe( 429 );
 		expect( locked.headers()[ 'retry-after' ] ).toBeTruthy();
 		expect( await locked.text() ).toContain( 'Too many wrong passwords' );
@@ -185,17 +193,17 @@ test.describe( 'Password gate', () => {
 		await page.goto( PAGE );
 
 		// Nothing is made without a name.
-		await page.locator( '#asg-link-days' ).selectOption( '3' );
-		await page.locator( '#asg-link-name' ).fill( 'For Priya at the client' );
+		await page.locator( '#axle-sg-link-days' ).selectOption( '3' );
+		await page.locator( '#axle-sg-link-name' ).fill( 'For Priya at the client' );
 		await page.getByRole( 'button', { name: 'Create link' } ).click();
 
-		const created = page.locator( '.asg-link-created' );
+		const created = page.locator( '.axle-sg-link-created' );
 		await expect( created ).toContainText( 'Link made: For Priya at the client' );
-		const url = await page.locator( '#asg-new-link' ).inputValue();
+		const url = await page.locator( '#axle-sg-new-link' ).inputValue();
 		expect( url ).toContain( 'axle-gate-link=' );
-		await expect( page.locator( '.asg-link-row' ) ).toHaveCount( 1 );
-		await expect( page.locator( '.asg-link-row' ) ).toContainText( 'Never used' );
-		await expect( page.locator( '.asg-link-row' ) ).toContainText( 'in 3 days' );
+		await expect( page.locator( '.axle-sg-link-row' ) ).toHaveCount( 1 );
+		await expect( page.locator( '.axle-sg-link-row' ) ).toContainText( 'Never used' );
+		await expect( page.locator( '.axle-sg-link-row' ) ).toContainText( 'in 3 days' );
 
 		// A JavaScript filter can change what is announced after copying.
 		await page.evaluate( () => window.wp.hooks.addFilter( 'axle_staging_guard.copiedMessage', 'e2e', () => 'Copied for the test.' ) );
@@ -213,22 +221,22 @@ test.describe( 'Password gate', () => {
 		await expect( guest.locator( 'body' ) ).not.toContainText( 'password needed' );
 
 		await page.reload();
-		await expect( page.locator( '.asg-link-row' ) ).toContainText( 'just now' );
-		await expect( page.locator( '.asg-link-row td' ).nth( 4 ) ).toHaveText( '1' );
+		await expect( page.locator( '.axle-sg-link-row' ) ).toContainText( 'just now' );
+		await expect( page.locator( '.axle-sg-link-row td' ).nth( 4 ) ).toHaveText( '1' );
 		expect( JSON.parse( wp( 'axle-staging-guard', 'gate', 'link', 'list', '--format=json' ) )[ 0 ] ).toMatchObject( { name: 'For Priya at the client', status: 'works', visits: 1 } );
 
 		// Revoking asks in place first, and the guest is out on the next page view.
-		const row = page.locator( '.asg-link-row' );
-		await row.locator( '.asg-confirm-open' ).click();
+		const row = page.locator( '.axle-sg-link-row' );
+		await row.locator( '.axle-sg-confirm-open' ).click();
 		const step = row.locator( '.axle-confirm' );
 		await expect( step ).toContainText( 'cannot be undone' );
 		await step.getByRole( 'button', { name: 'Keep link' } ).click();
 		await expect( step ).toBeHidden();
 		expect( JSON.parse( wp( 'axle-staging-guard', 'gate', 'link', 'list', '--format=json' ) ) ).toHaveLength( 1 );
-		await row.locator( '.asg-confirm-open' ).click();
+		await row.locator( '.axle-sg-confirm-open' ).click();
 		await step.getByRole( 'button', { name: 'Revoke link' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Link revoked.' );
-		await expect( page.locator( '.asg-links .axle-empty' ) ).toBeVisible();
+		await expect( page.locator( '.axle-sg-links .axle-empty' ) ).toBeVisible();
 
 		const after = await guest.goto( '/hello-world/' );
 		expect( after.status() ).toBe( 401 );
@@ -278,25 +286,23 @@ test.describe( 'Password gate', () => {
 		expect( JSON.parse( wp( 'axle-staging-guard', 'gate', 'status', '--format=json' ) ).active ).toBe( 'no' );
 	} );
 
-	test( 'abilities: an agent can read the gate, make a link and revoke it', async ( { rest } ) => {
+	test( 'abilities: an agent can read the gate, but not switch it, make a link or revoke one', async ( { rest } ) => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 		const run = ( name, method, input ) => rest( method, `/wp-abilities/v1/abilities/axle-staging-guard/${ name }/run`, input ? { input } : undefined );
 		staging();
 
-		expect( ( await run( 'get-gate', 'GET' ) ).body ).toMatchObject( { active: false, switched_on: false, password_set: false } );
-		expect( ( await run( 'set-gate', 'POST', { enabled: true } ) ).status ).toBe( 400 );
-		expect( ( await run( 'set-gate', 'POST', { enabled: true, password: PASSWORD } ) ).body ).toEqual( { active: true } );
+		expect( ( await run( 'get-gate', 'GET' ) ).body ).toMatchObject( { active: false, switched_on: false, password_set: false, active_links: 0 } );
+		expect( ( await run( 'set-gate', 'POST', { enabled: true, password: PASSWORD } ) ).status ).toBeGreaterThanOrEqual( 400 );
+		expect( ( await run( 'create-gate-link', 'POST', { name: 'For an agent', days: 7 } ) ).status ).toBeGreaterThanOrEqual( 400 );
+		expect( ( await run( 'list-gate-links', 'GET' ) ).status ).toBeGreaterThanOrEqual( 400 );
 
-		const made = await run( 'create-gate-link', 'POST', { name: 'For an agent', days: 7 } );
-		expect( made.status ).toBe( 200 );
-		expect( made.body.url ).toContain( 'axle-gate-link=' );
-		const listed = ( await run( 'list-gate-links', 'GET' ) ).body;
-		expect( listed ).toHaveLength( 1 );
-		expect( JSON.stringify( listed ) ).not.toContain( 'axle-gate-link' );
-
-		expect( ( await run( 'create-gate-link', 'POST', { name: '', days: 7 } ) ).status ).toBe( 400 );
-		const revoked = await rest( 'DELETE', `/wp-abilities/v1/abilities/axle-staging-guard/revoke-gate-link/run?input[id]=${ made.body.id }` );
-		expect( revoked.body ).toEqual( { revoked: true } );
-		expect( ( await run( 'list-gate-links', 'GET' ) ).body ).toHaveLength( 0 );
+		// Switched on and shared from WP-CLI, the gate reads back without any link name or address.
+		wp( 'axle-staging-guard', 'gate', 'on', `--password=${ PASSWORD }` );
+		wp( 'axle-staging-guard', 'gate', 'link', 'create', 'For Priya', '--days=7', '--porcelain' );
+		const gate = await run( 'get-gate', 'GET' );
+		expect( gate.body ).toMatchObject( { active: true, switched_on: true, password_set: true, active_links: 1 } );
+		expect( JSON.stringify( gate.body ) ).not.toContain( 'Priya' );
+		expect( JSON.stringify( gate.body ) ).not.toContain( 'axle-gate-link' );
+		expect( ( await rest( 'DELETE', '/wp-abilities/v1/abilities/axle-staging-guard/revoke-gate-link/run?input[id]=x' ) ).status ).toBeGreaterThanOrEqual( 400 );
 	} );
 } );

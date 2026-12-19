@@ -29,6 +29,13 @@ final class TestModeTest extends TestCase {
 		Functions\when( 'current_user_can' )->justReturn( true );
 	}
 
+	protected function tearDown(): void {
+		if ( class_exists( \WPMailSMTP\Options::class, false ) ) {
+			\WPMailSMTP\Options::$constants = array();
+		}
+		parent::tearDown();
+	}
+
 	private function recipe( string $live_host = 'live.example.test', array $extra = array() ): Recipe {
 		$this->options[ Settings::OPTION ] = $extra + array( 'production_hash' => Environment::hash( $live_host ) );
 		$settings                          = new Settings();
@@ -159,6 +166,29 @@ final class TestModeTest extends TestCase {
 		$this->assertSame( '', $recipe->undo_link( 'stripe-for-woocommerce' ) );
 	}
 
+	public function test_switching_by_hand_only_touches_items_the_person_manages(): void {
+		$this->stripe();
+		$this->options['wp_mail_smtp'] = array( 'general' => array( 'do_not_send' => false ) );
+		$recipe                        = $this->recipe();
+		$recipe->save( array( 'stripe-for-woocommerce', 'wp-mail-smtp' ) );
+
+		// A mail manager without WooCommerce rights presses "Switch the waiting items now".
+		Functions\when( 'current_user_can' )->alias( static fn( $cap ) => 'manage_woocommerce' !== $cap );
+		$this->assertSame( array( 'wp-mail-smtp' ), $recipe->apply_pending( true ) );
+		$this->assertSame( 'no', $this->options[ self::STRIPE ]['testmode'], 'The gateway they do not manage is left alone.' );
+		$this->assertTrue( $this->options['wp_mail_smtp']['general']['do_not_send'] );
+
+		// The first request on the copy is not a person's action: it switches what was ticked on the live site.
+		$this->assertSame( array( 'stripe-for-woocommerce' ), $recipe->apply_pending() );
+	}
+
+	public function test_a_plugin_without_saved_settings_is_never_given_any(): void {
+		$recipe = $this->recipe( 'live.example.test', array( 'test_mode' => array( 'items' => array( 'stripe-for-woocommerce' ) ) ) );
+
+		$recipe->apply_pending();
+		$this->assertArrayNotHasKey( self::STRIPE, $this->options, 'Only an existing setting is changed. Nothing is created for a plugin that is not set up.' );
+	}
+
 	public function test_live_items_lists_only_what_is_still_live_on_a_copy(): void {
 		$this->stripe();
 		$recipe = $this->recipe();
@@ -195,6 +225,79 @@ final class TestModeTest extends TestCase {
 		$this->assertArrayNotHasKey( 'woopayments', $all );
 		$this->assertArrayNotHasKey( 'broken', $all );
 		$this->assertSame( 'manage_options', $all['mine']['capability'] );
+	}
+
+	public function test_a_switch_that_does_not_take_is_a_failure_never_test_mode(): void {
+		$this->stripe();
+		$recipe = $this->recipe();
+		$recipe->save( array( 'stripe-for-woocommerce' ) );
+
+		// Something refuses the write, for example a filter on the option or a database error.
+		Functions\when( 'update_option' )->alias(
+			function ( $name, $value ) {
+				if ( self::STRIPE !== $name ) {
+					$this->options[ $name ] = $value;
+				}
+				return self::STRIPE !== $name;
+			}
+		);
+
+		$this->assertSame( array(), $recipe->apply_pending(), 'Nothing counts as switched.' );
+		$this->assertSame( 'failed', $recipe->applied()['stripe-for-woocommerce']['state'] );
+		$this->assertSame( 'live', array_column( $recipe->items(), 'mode', 'id' )['stripe-for-woocommerce'] );
+		$this->assertSame( array( 'stripe-for-woocommerce' => 'Stripe for WooCommerce' ), $recipe->failed() );
+		$this->assertSame( array(), $recipe->apply_pending(), 'It is not retried on every request.' );
+	}
+
+	public function test_a_plugin_that_reads_its_switch_elsewhere_is_a_failure(): void {
+		$this->options['my_opt'] = array( 'mode' => 'live' );
+		Filters\expectApplied( 'axle_staging_guard_test_mode_adapters' )->andReturnUsing(
+			static function ( array $adapters ): array {
+				$adapters['mine'] = array(
+					'label'   => 'Mine',
+					'changes' => array(
+						array(
+							'option' => 'my_opt',
+							'path'   => array( 'mode' ),
+							'test'   => 'sandbox',
+						),
+					),
+					// The plugin itself still says live, for example because wp-config.php fixes it.
+					'mode'    => static fn(): string => 'live',
+				);
+
+				return $adapters;
+			}
+		);
+		$recipe = $this->recipe();
+		$recipe->save( array( 'mine' ) );
+		$recipe->apply_pending();
+
+		$this->assertSame( 'sandbox', $this->options['my_opt']['mode'], 'The value was written.' );
+		$this->assertSame( 'failed', $recipe->applied()['mine']['state'], 'But the plugin does not use it, so it is not called test mode.' );
+
+		Functions\when( 'admin_url' )->alias( static fn( $path = '' ) => 'https://staging.example.test/wp-admin/' . $path );
+		Functions\when( 'add_query_arg' )->alias( static fn( $args, $url ) => $url . '?' . http_build_query( $args ) );
+		Functions\when( 'wp_nonce_url' )->alias( static fn( $url ) => $url . '&_wpnonce=x' );
+		$this->assertStringContainsString( 'item=mine', $recipe->undo_link( 'mine' ), 'What was written can still be undone.' );
+		$this->assertTrue( $recipe->undo( 'mine' ) );
+		$this->assertSame( 'live', $this->options['my_opt']['mode'] );
+	}
+
+	public function test_wp_mail_smtp_fixed_in_wp_config_is_read_from_the_plugin_itself(): void {
+		require_once __DIR__ . '/Fixtures/WPMailSMTPOptions.php';
+		\WPMailSMTP\Options::$constants = array( 'general.do_not_send' => false );
+
+		$this->options['wp_mail_smtp'] = array( 'general' => array( 'do_not_send' => false ) );
+		$recipe                        = $this->recipe();
+		$recipe->save( array( 'wp-mail-smtp' ) );
+		$recipe->apply_pending();
+
+		$this->assertTrue( $this->options['wp_mail_smtp']['general']['do_not_send'] );
+		$this->assertSame( 'failed', $recipe->applied()['wp-mail-smtp']['state'], 'WPMS_DO_NOT_SEND in wp-config.php wins, so mail still goes out.' );
+
+		\WPMailSMTP\Options::$constants = array();
+		$this->assertSame( 'test', array_column( $recipe->items(), 'mode', 'id' )['wp-mail-smtp'] );
 	}
 
 	public function test_switch_words_compare_by_meaning(): void {

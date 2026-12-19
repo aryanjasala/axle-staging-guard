@@ -1,10 +1,10 @@
 === Axle Staging Guard ===
 Contributors: aryanjasala
-Tags: staging, environment, email, noindex, api
+Tags: staging, disable emails, email, noindex, environment
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.1.0
+Stable tag: 2.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,17 +12,15 @@ Stop staging sites from emailing customers, calling live APIs and showing in Goo
 
 == Description ==
 
-Every agency has a staging story. A copy of the live database goes to staging, and then:
+A copy of the live database goes to staging, and then:
 
 * a scheduled task emails every customer from the staging site,
 * Google indexes staging.example.com and it outranks the real site,
 * someone spends an hour editing staging, thinking it was live.
 
-A fourth one is quieter: the copy keeps talking to your payment gateway, CRM, Mailchimp list or Zapier webhooks with the live keys it inherited.
+The copy also keeps talking to your payment gateway, CRM, Mailchimp list or Zapier webhooks with the live keys it inherited. And someone can find staging.example.com in a certificate log, with the unfinished site open to anyone who has the address.
 
-A fifth is the one a client finds out about: someone finds staging.example.com in a certificate log, and the unfinished site is open to anyone with the address.
-
-Axle Staging Guard prevents all five, on every copy that is not the live site.
+Axle Staging Guard prevents all of these, on every copy that is not the live site.
 
 **On staging, development and local copies it:**
 
@@ -39,8 +37,10 @@ Axle Staging Guard prevents all five, on every copy that is not the live site.
 * Adds the environment to every browser tab title, for example "[Staging] Posts", so the right tab is easy to find.
 * Puts a password in front of the copy. Visitors who are not logged in see a small password screen instead of the site. It is off until you turn it on, and the screen is never cached or indexed. Logged-in users, IP addresses and paths you list (a health check, a webhook) skip it, and wrong passwords lock an address out for a while.
 * Makes share links for the gate: one named link per person ("For Priya at the client"), valid for 1 to 30 days, with the time it was last used in the list. Revoke a link and that person is out on their next page view. No account needed.
-* Lists every scheduled task (WP-Cron) with its owner and next run, and holds the ones you tick on staging, such as a weekly newsletter export or a subscription renewal. Tasks that look risky are ticked for you, but nothing is held until you save. A held task is listed with when it was due, never dropped silently, and you can run it once by hand. WordPress's own clean-up and privacy tasks cannot be held.
-* Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, you get a notice listing what changed, and each item has an Undo.
+* Lists every scheduled task (WP-Cron and Action Scheduler) with its owner and next run, and holds the ones you tick on staging, such as a weekly newsletter export, a subscription renewal or a webhook delivery. Tasks that look risky are ticked for you, but nothing is held until you save. A held task is listed with when it was due, never dropped silently, and you can run it once by hand. WordPress's own clean-up and privacy tasks cannot be held.
+* Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed, and each item has an Undo. Only that one setting changes: no plugin is activated or deactivated. After the switch the copy reads the mode back the way the plugin reads it, and says so plainly when a plugin is still live.
+* Catches a staging database on the live site. When a copy's database is pushed to live (a host's "push to live", WP Staging Pro, WP Migrate) or a copy's backup is restored there, the first request on live names what came with it: payment plugins in test mode, WP Mail SMTP sending nothing, "Discourage search engines", the copy's password gate and held tasks. Tools > Staging Guard and Site Health show them, and one click puts the live values back, with Undo.
+* Lists what changed on a copy since it was made: settings, plugins, the theme, roles and the pages and Site Editor items edited since. Values are shown only for plain settings, and anything that looks like a key, token or password is named and never shown. The changes come out as a list of WP-CLI commands for the live site, which you read and run yourself.
 * Adds Site Health checks that warn when email from a staging copy could still reach real people, when staging copies of the live site would not be detected, when a staging copy is open to anyone, and when tasks that look risky still run.
 * Has a Help tab on every screen and works with the keyboard and screen readers.
 
@@ -52,7 +52,7 @@ Part of [Axle](https://axlewp.com/) by AryanX, a family of free plugins for runn
 
 = How it knows which copy is live =
 
-1. If `WP_ENVIRONMENT_TYPE` is set in wp-config.php or in the server environment, it uses that. This is the WordPress standard, and many hosts set it for you.
+1. If `WP_ENVIRONMENT_TYPE` is set in wp-config.php or in the server environment, it uses that. This is the WordPress standard, and many hosts set it for you. One exception: when it says production but the production lock (below) names another domain, the copy is staging. A host's "clone site" copies wp-config.php too, so "production" can arrive on a copy.
 2. Otherwise, use the **production lock**: on the live site, go to Tools > Staging Guard and click "This is the live site". From then on, any copy of the database running on a different domain is treated as staging, with no wp-config.php change.
 
 The lock stores a hash of the live domain instead of the domain itself. Migration tools that search and replace the domain name in the database leave the hash alone, so the lock survives the copy to staging.
@@ -86,10 +86,13 @@ Fix the email behaviour per environment, so a database copy cannot change it:
 * `wp axle-staging-guard set mail_mode redirect` changes a setting, and `wp axle-staging-guard clear-log` empties the lists.
 * `wp axle-staging-guard gate on --password=...`, `gate off` and `gate status` control the password gate.
 * `wp axle-staging-guard gate link create "For Priya" --days=7`, `gate link list` and `gate link revoke <id>` manage share links.
-* `wp axle-staging-guard test-mode list`, `test-mode tick <id>`, `test-mode untick <id>`, `test-mode run` and `test-mode undo <id>` manage the test-mode recipe.
+* `wp axle-staging-guard test-mode list`, `test-mode tick <id>`, `test-mode untick <id>`, `test-mode run` and `test-mode undo <id>` manage the test-mode recipe. On the live site, `test-mode restore-live` puts back the live values of test-mode settings a copy left there.
 * `wp axle-staging-guard hold list`, `hold add <hook>`, `hold remove <hook>`, `hold run <hook>` and `hold log` manage held scheduled tasks.
+* `wp axle-staging-guard changes list`, `changes script` and `changes start-over` list what changed on a copy and print the commands for the live site.
 
 **Try it before you install.** [try.axlewp.com/axle-staging-guard](https://try.axlewp.com/axle-staging-guard) opens a private WordPress in your browser with this plugin and some demo content.
+
+**Every hook, WP-CLI command and constant** is in the [guide on axlewp.com](https://axlewp.com/docs/axle-staging-guard/).
 
 == Frequently Asked Questions ==
 
@@ -111,7 +114,7 @@ Use the `axle_staging_guard_environment` filter. It receives an array with `type
 
 = What if the live site moves to a new domain? =
 
-Then the production lock no longer matches, and the live site would count as staging. Axle Staging Guard warns about this on every admin screen and in Site Health, so it does not go unnoticed. Lock the new domain from Tools > Staging Guard, or list every live domain in `AXLE_STAGING_GUARD_PRODUCTION_HOSTS` so a move never trips it. `www.` and the bare domain already count as the same.
+Then the production lock no longer matches, and the live site would count as staging. The admin bar turns orange and says Staging on every screen, and Tools > Staging Guard and Site Health explain why, so it does not go unnoticed. Lock the new domain from Tools > Staging Guard, or list every live domain in `AXLE_STAGING_GUARD_PRODUCTION_HOSTS` so a move never trips it. `www.` and the bare domain already count as the same.
 
 = Does the email log keep personal data? =
 
@@ -119,7 +122,7 @@ The list of outgoing requests holds none: no query strings, bodies or headers, a
 
 = Does it block my payment gateway's test mode? =
 
-It blocks hosts, not modes. `api.stripe.com` and `api.paypal.com` are the same host whether the key is a test key or a live one, so in "Block all except allowed hosts" both are blocked until you allow them. Allow the sandbox host you want to test against (for example `sandbox.paypal.com`), or allow `api.stripe.com` only when the copy has test keys. Not sure which hosts a plugin calls? Use "Log only" for a day and read the list.
+It blocks hosts, not modes. `api.stripe.com` and `api.paypal.com` are the same host whether the key is a test key or a live one, so in "Block all except allowed hosts" both are blocked until you allow them. Allow the sandbox host you want to test against (for example `sandbox.paypal.com`), or allow `api.stripe.com` only when the copy has test keys. To find which hosts a plugin calls, use "Log only" for a day and read the list.
 
 = How do I allow a host? =
 
@@ -127,7 +130,7 @@ Add it under Tools > Staging Guard > "Calls to other services" > Allowed hosts, 
 
 = Who sees the password screen, and who skips it? =
 
-Visitors who are not logged in. Logged-in users, the IP addresses and ranges you list, and the paths you list skip it. The login screen, WP-Cron and robots.txt always stay open. REST API requests need a logged-in user, for example with an application password. The gate covers the front end, feeds, posting a comment and the REST API. It does not cover admin-ajax.php, admin-post.php or xmlrpc.php. It never runs on the live site.
+Visitors who are not logged in. Logged-in users, the IP addresses and ranges you list, and the paths you list skip it. The login screen, WP-Cron and robots.txt always stay open. REST API requests need a logged-in user, for example with an application password. The gate covers the front end, feeds, posting a comment, the REST API and admin-ajax.php. It does not cover admin-post.php or xmlrpc.php. It never runs on the live site. An open path never opens a search, a feed or another post asked for in its query string, and `/` alone opens only the home page.
 
 = How does a share link work? =
 
@@ -143,7 +146,17 @@ Yes. Since this version, anonymous admin-ajax.php requests are behind the gate o
 
 = Which plugins can it put in test mode, and what exactly does it change? =
 
-WooPayments, Stripe for WooCommerce, PayPal Payments, the Gravity Forms Stripe Add-On and WP Mail SMTP. For each it changes one value: the plugin's own test-mode switch (for WP Mail SMTP, "Do Not Send"). Keys and every other setting are left alone, and the old value is kept so Undo puts it back. Other developers can add plugins with the `axle_staging_guard_test_mode_adapters` filter. It never changes anything on the live site: the switch only runs on a copy.
+WooPayments, Stripe for WooCommerce, PayPal Payments, the Gravity Forms Stripe Add-On and WP Mail SMTP. For each it changes one value: the plugin's own test-mode switch (for WP Mail SMTP, "Do Not Send"). Keys and every other setting are left alone, and the old value is kept so Undo puts it back. It never activates, deactivates or installs a plugin, and it only changes a setting the plugin already saved. Other developers can add plugins with the `axle_staging_guard_test_mode_adapters` filter. It never changes anything on the live site: the switch only runs on a copy.
+
+After each switch the copy checks what the plugin itself will use. If WP Mail SMTP's "Do Not Send" is fixed in wp-config.php, or a write did not take, the item is shown as "Not in test mode: still live" in red, with Undo, and Site Health reports it as critical. It is never shown as test mode.
+
+= How does it handle PayPal Payments 4? =
+
+PayPal Payments 4 keeps one PayPal connection, and uses the sandbox only when a sandbox account is the one connected. There is no single switch to flip. So on a copy where the live PayPal account is connected, Staging Guard keeps PayPal off instead, and writes nothing: PayPal's payment methods leave the checkout, and calls to PayPal's live API (`api-m.paypal.com`, `api.paypal.com`) are blocked, so subscription renewals and refunds cannot reach the live account either. The copy shows "Off on this copy". To test PayPal on a copy, connect a sandbox account in PayPal Payments on that copy; Staging Guard then sees the sandbox and stops holding it. Undo on the copy lets PayPal back on. PayPal Payments 3 under its old settings screen still has a sandbox switch, and Staging Guard turns that on as before.
+
+= A copy was pushed to the live site. Is live now in test mode? =
+
+It can be, and other copy settings can come along. Each copy stamps its database on its first request, and the live site keeps a note of its own values for the switches a copy tends to change. When the live site finds a copy's stamp, its first request compares and names what came from the copy: payment plugins in test mode, WP Mail SMTP on "Do Not Send" (switched by Staging Guard or by hand), "Discourage search engines", the password gate and the held tasks. Tools > Staging Guard shows a red card, and Site Health lists it as critical. "Put the live values back" sets each one to what the live site had before the copy was made, and nothing else; a value whose live setting is not known is named and left for you. You can undo it for ten minutes, or keep the values if they are meant to stay. A value someone changed by hand since is left alone, and a switch the live site had on itself is never named. `wp axle-staging-guard test-mode restore-live` does the same from the command line. Developers can act on the `axle_staging_guard_staging_values_found` action, for example to send an alert.
 
 = Does the test-mode choice run again when I make a new copy? =
 
@@ -153,9 +166,21 @@ Yes. The tick list lives in the database, so a new copy of the live database bri
 
 Requests that one Axle plugin makes to its own site (Smoke Test, Runtime Doctor, Wayback) carry a signed header that lets them through the gate and nothing else. Outside monitors still need an IP address or path you list.
 
+= How do I see what I changed on staging so I can repeat it on live? =
+
+Open Tools > Staging Guard > Changes. On its first request a copy notes its settings, plugins, theme and roles, and the tab lists what is different now, plus the pages and Site Editor items edited since. Only a short hash of each setting is kept, never its value, and a name that looks like a key, token or password is listed without its value. "Take them to the live site" is a list of WP-CLI commands for plain settings and plugin switches. Nothing runs from the screen. Content, Site Editor items, secrets and plugin installs are comments for you to carry by hand. A fresh copy of the live site starts the list over by itself.
+
+= Does it hold WooCommerce subscription renewals and webhooks? =
+
+Yes. Renewals, webhook deliveries, AutomateWoo workflows and many mailers run through Action Scheduler, not WP-Cron. Their hooks are listed on Tools > Staging Guard > Scheduled tasks with how many actions are waiting. A held one is left out when Action Scheduler picks its next batch, so its actions stay pending and never start, and the rest of the queue runs as usual. Nothing in Action Scheduler's tables is changed. It needs Action Scheduler 3.4 or later.
+
+= Is the gate behind Cloudflare or a load balancer locked for everyone after a few wrong passwords? =
+
+Not once you list the proxy. Without it every visitor arrives from the proxy's address. Add its addresses or ranges to `AXLE_STAGING_GUARD_TRUSTED_PROXIES` in wp-config.php (or the `axle_staging_guard_trusted_proxies` filter), and the gate reads each visitor's own address from `X-Forwarded-For`, for the lockout and the allowed addresses alike.
+
 = Does a held scheduled task run later? =
 
-No. A held task stays on the schedule but is never started on that copy, and it is listed with when it was due. Site Health may report it as late, which is expected. Run it once by hand from Tools > Staging Guard > Scheduled tasks or with `wp axle-staging-guard hold run`. Tasks that WordPress needs to stay healthy cannot be held.
+No. A held task stays on the schedule but is never started on that copy, and it is listed with when it was due. `wp cron event run` leaves it on the schedule too. Site Health may report it as late, which is expected. Run it once by hand from Tools > Staging Guard > Scheduled tasks or with `wp axle-staging-guard hold run`. Tasks that WordPress needs to stay healthy cannot be held.
 
 = Does the gate keep personal data? =
 
@@ -187,6 +212,20 @@ Code that does not go through the WordPress HTTP API: a PHP SDK that opens its o
 6. The Logs tab: stopped email, the tools and stopped outgoing calls.
 
 == Changelog ==
+
+= 2.3.0 =
+* New: catch a staging database on the live site and put live back in one click
+* Fix: hold Action Scheduler tasks, trust the lock over a copied production constant, close gate gaps
+
+= 2.2.1 =
+* Fix: open the phone toolbar's Axle menus from the bar's edge
+* Fix: match WordPress core layout on every screen size
+* Fix: make PayPal test mode work and catch test mode on live
+
+= 2.2.0 =
+* Fix: meet WordPress.org guidelines
+* New: switch payment and mail plugins to test mode on every copy
+* New: password gate with share links and held scheduled tasks
 
 = 2.1.0 =
 * New: guard outgoing API calls on staging, not only email

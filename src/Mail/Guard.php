@@ -238,7 +238,11 @@ final class Guard implements Service {
 			return $atts;
 		}
 
+		// Nobody is left to send to, so a later sender that ignores the stop below (another pre_wp_mail
+		// callback, a phpmailer_init transport) has no recipient either. An allowed Cc alone does not make the email go out.
 		$this->block_next = true;
+		$atts['to']       = array();
+		$atts['headers']  = self::without_copy_headers( $headers );
 		$this->stopped( array( 'action' => 'blocked' ) + $entry, $atts );
 
 		return $atts;
@@ -367,6 +371,23 @@ final class Guard implements Service {
 		}
 
 		return array( $kept, $stopped );
+	}
+
+	/**
+	 * Header lines without Cc and Bcc.
+	 *
+	 * @param string[] $headers Header lines.
+	 * @return string[]
+	 */
+	private static function without_copy_headers( array $headers ): array {
+		return array_values(
+			array_filter(
+				$headers,
+				static function ( $line ): bool {
+					return ! preg_match( '/^\s*b?cc\s*:/i', (string) $line );
+				}
+			)
+		);
 	}
 
 	/**

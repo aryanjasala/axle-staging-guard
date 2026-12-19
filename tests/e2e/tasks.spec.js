@@ -66,16 +66,16 @@ test.describe( 'Scheduled tasks', () => {
 		staging();
 		await page.goto( PAGE );
 
-		const risky = page.locator( '.asg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' );
+		const risky = page.locator( '.axle-sg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' );
 		await expect( risky ).toContainText( 'Must-use plugin: asg-e2e-tasks' );
 		await expect( risky ).toContainText( 'Arguments: text (15 characters)' );
 		await expect( risky ).toContainText( 'ago' );
 		await expect( risky ).toContainText( 'Suggested, not saved yet' );
 		await expect( risky.getByRole( 'checkbox' ) ).toBeChecked();
-		await expect( page.locator( '.asg-task-row[data-hook="asg_e2e_plain_cleanup"]' ).getByRole( 'checkbox' ) ).not.toBeChecked();
+		await expect( page.locator( '.axle-sg-task-row[data-hook="asg_e2e_plain_cleanup"]' ).getByRole( 'checkbox' ) ).not.toBeChecked();
 
 		// Core's clean-up task is listed, protected and cannot be ticked.
-		const core = page.locator( '.asg-task-row[data-hook="wp_scheduled_delete"]' );
+		const core = page.locator( '.axle-sg-task-row[data-hook="wp_scheduled_delete"]' );
 		await expect( core ).toContainText( 'Protected' );
 		await expect( core.getByRole( 'checkbox' ) ).toBeDisabled();
 
@@ -90,14 +90,14 @@ test.describe( 'Scheduled tasks', () => {
 		await page.goto( PAGE );
 		await page.getByLabel( 'Show' ).selectOption( 'suggested' );
 		await page.getByRole( 'button', { name: 'Filter' } ).click();
-		await expect( page.locator( '.asg-task-row[data-hook="asg_e2e_plain_cleanup"]' ) ).toHaveCount( 0 );
-		await expect( page.locator( '.asg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' ) ).toHaveCount( 1 );
+		await expect( page.locator( '.axle-sg-task-row[data-hook="asg_e2e_plain_cleanup"]' ) ).toHaveCount( 0 );
+		await expect( page.locator( '.axle-sg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' ) ).toHaveCount( 1 );
 
 		await page.getByLabel( 'Search tasks' ).fill( 'nothing-matches-this' );
 		await page.getByRole( 'button', { name: 'Filter' } ).click();
-		await expect( page.locator( '.asg-tasks .axle-empty' ) ).toContainText( 'No task matches' );
+		await expect( page.locator( '.axle-sg-tasks .axle-empty' ) ).toContainText( 'No task matches' );
 		await page.getByRole( 'link', { name: 'Show all tasks' } ).click();
-		await expect( page.locator( '.asg-task-row' ).first() ).toBeVisible();
+		await expect( page.locator( '.axle-sg-task-row' ).first() ).toBeVisible();
 	} );
 
 	test( 'a held task does not run, is listed once with its owner and a summary, and can be run once by hand', async ( { page } ) => {
@@ -105,7 +105,7 @@ test.describe( 'Scheduled tasks', () => {
 		await page.goto( PAGE );
 		await page.getByRole( 'button', { name: 'Save held tasks' } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Saved. 1 task is held on this copy.' );
-		await expect( page.locator( '.asg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' ) ).toContainText( 'Held' );
+		await expect( page.locator( '.axle-sg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' ) ).toContainText( 'Held' );
 		expect( JSON.parse( wpEval( `echo wp_json_encode( get_option( '${ OPTION }' )['cron_held'] );` ) ) ).toEqual( [ 'asg_e2e_weekly_newsletter_export' ] );
 
 		// Cron comes by twice. The held task stays put, and the other one runs.
@@ -116,7 +116,7 @@ test.describe( 'Scheduled tasks', () => {
 		expect( wp( 'axle-staging-guard', 'hold', 'log', '--format=count' ) ).toBe( '1' );
 
 		await page.goto( PAGE );
-		const held = page.locator( '.asg-held-row' );
+		const held = page.locator( '.axle-sg-held-row' );
 		await expect( held ).toHaveCount( 1 );
 		await expect( held ).toContainText( 'asg_e2e_weekly_newsletter_export' );
 		await expect( held ).toContainText( 'Must-use plugin: asg-e2e-tasks' );
@@ -124,8 +124,8 @@ test.describe( 'Scheduled tasks', () => {
 		await expect( held ).not.toContainText( 'all-subscribers' );
 
 		// Run once asks in place, says what happens, then runs it and keeps its schedule.
-		const row = page.locator( '.asg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' );
-		await row.locator( '.asg-confirm-open' ).click();
+		const row = page.locator( '.axle-sg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' );
+		await row.locator( '.axle-sg-confirm-open' ).click();
 		await expect( row.locator( '.axle-confirm' ) ).toContainText( 'may contact the outside service' );
 		await row.getByRole( 'button', { name: 'Run once', exact: true } ).click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'The task ran once and is back on its schedule.' );
@@ -160,7 +160,7 @@ test.describe( 'Scheduled tasks', () => {
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Undone.' );
 		expect( wpEval( `echo count( (array) get_option( '${ OPTION }' )['cron_held'] );` ) ).toBe( '0' );
 		// Back to "nothing decided", so the suggestion is ticked again.
-		await expect( page.locator( '.asg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' ).getByRole( 'checkbox' ) ).toBeChecked();
+		await expect( page.locator( '.axle-sg-task-row[data-hook="asg_e2e_weekly_newsletter_export"]' ).getByRole( 'checkbox' ) ).toBeChecked();
 
 		wpEval( `update_option( '${ OPTION }', array( 'cron_held' => array( 'asg_e2e_weekly_newsletter_export' ) ), false );` );
 		clearHeld();
@@ -185,14 +185,14 @@ test.describe( 'Scheduled tasks', () => {
 		staging( `'cron_held' => array( 'asg_e2e_weekly_newsletter_export' )` );
 		runDue();
 		await page.goto( PAGE );
-		await expect( page.locator( '.asg-held-row' ) ).toHaveCount( 1 );
+		await expect( page.locator( '.axle-sg-held-row' ) ).toHaveCount( 1 );
 
 		const danger = page.locator( '.axle-card--danger' );
-		await danger.locator( '.asg-confirm-open' ).click();
+		await danger.locator( '.axle-sg-confirm-open' ).click();
 		await expect( danger.locator( '.axle-confirm' ) ).toContainText( 'cannot be undone' );
 		await danger.getByRole( 'button', { name: 'Clear list' } ).last().click();
 		await expect( page.locator( '.notice-success' ) ).toContainText( 'Held list cleared.' );
-		await expect( page.locator( '.asg-log .axle-empty' ) ).toContainText( 'Nothing has been held yet' );
+		await expect( page.locator( '.axle-sg-log .axle-empty' ) ).toContainText( 'Nothing has been held yet' );
 
 		const rows = JSON.parse( wp( 'axle-staging-guard', 'hold', 'list', '--format=json' ) );
 		expect( rows.find( ( row ) => 'asg_e2e_weekly_newsletter_export' === row.hook ) ).toMatchObject( { status: 'held', owner: 'mu-plugin:asg-e2e-tasks', schedule: 'weekly' } );
@@ -204,21 +204,23 @@ test.describe( 'Scheduled tasks', () => {
 		expect( JSON.parse( wp( 'axle-staging-guard', 'hold', 'list', '--format=json' ) ).find( ( row ) => 'asg_e2e_plain_cleanup' === row.hook ).status ).toBe( 'held' );
 	} );
 
-	test( 'abilities: an agent can hold and release a task and read what was held', async ( { rest } ) => {
+	test( 'abilities: an agent can read what was held, but not hold, release or clear', async ( { rest } ) => {
 		test.skip( 'yes' !== wpEval( "echo function_exists( 'wp_register_ability' ) ? 'yes' : 'no';" ), 'The Abilities API needs WordPress 6.9.' );
 		const run = ( name, method, input ) => rest( method, `/wp-abilities/v1/abilities/axle-staging-guard/${ name }/run`, input ? { input } : undefined );
 		staging();
 
-		expect( ( await run( 'hold-task', 'POST', { hook: 'asg_e2e_weekly_newsletter_export', held: true } ) ).body ).toEqual( { held: [ 'asg_e2e_weekly_newsletter_export' ] } );
-		expect( ( await run( 'hold-task', 'POST', { hook: 'wp_scheduled_delete', held: true } ) ).status ).toBe( 400 );
+		// Holding a task is for wp-admin and WP-CLI only.
+		expect( ( await run( 'hold-task', 'POST', { hook: 'asg_e2e_weekly_newsletter_export', held: true } ) ).status ).toBeGreaterThanOrEqual( 400 );
+		wp( 'axle-staging-guard', 'hold', 'add', 'asg_e2e_weekly_newsletter_export' );
 		runDue();
+
 		const listed = ( await run( 'list-held-tasks', 'GET' ) ).body;
 		expect( listed.held ).toEqual( [ 'asg_e2e_weekly_newsletter_export' ] );
 		expect( listed.log ).toHaveLength( 1 );
 		expect( listed.log[ 0 ] ).toMatchObject( { hook: 'asg_e2e_weekly_newsletter_export', owner: 'mu-plugin:asg-e2e-tasks' } );
+		expect( JSON.stringify( listed ) ).not.toContain( 'all-subscribers' );
 
-		const cleared = await rest( 'DELETE', '/wp-abilities/v1/abilities/axle-staging-guard/clear-log/run?input[list]=held' );
-		expect( cleared.body ).toEqual( { removed: 1 } );
-		expect( ( await run( 'hold-task', 'POST', { hook: 'asg_e2e_weekly_newsletter_export', held: false } ) ).body ).toEqual( { held: [] } );
+		expect( ( await rest( 'DELETE', '/wp-abilities/v1/abilities/axle-staging-guard/clear-log/run?input[list]=held' ) ).status ).toBeGreaterThanOrEqual( 400 );
+		expect( wp( 'axle-staging-guard', 'hold', 'log', '--format=count' ) ).toBe( '1' );
 	} );
 } );

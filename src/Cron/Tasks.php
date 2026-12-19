@@ -12,7 +12,7 @@ use AryanX\Axle\StagingGuard\Settings;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Reads the WP-Cron schedule and answers: what is it, who owns it, should it be held?
+ * Reads the WP-Cron schedule and Action Scheduler's pending actions, and answers: what is it, who owns it, should it be held?
  */
 final class Tasks {
 
@@ -39,6 +39,8 @@ final class Tasks {
 		'feed',
 		'renewal',
 		'subscription.*payment|payment.*subscription',
+		'webhook',
+		'automatewoo',
 	);
 
 	/**
@@ -49,12 +51,30 @@ final class Tasks {
 	private Settings $settings;
 
 	/**
+	 * Action Scheduler's queue.
+	 *
+	 * @var Queue
+	 */
+	private Queue $queue;
+
+	/**
 	 * Sets up the list.
 	 *
-	 * @param Settings $settings Saved settings.
+	 * @param Settings   $settings Saved settings.
+	 * @param Queue|null $queue    Action Scheduler's queue.
 	 */
-	public function __construct( Settings $settings ) {
+	public function __construct( Settings $settings, ?Queue $queue = null ) {
 		$this->settings = $settings;
+		$this->queue    = $queue ?? new Queue();
+	}
+
+	/**
+	 * Action Scheduler's queue.
+	 *
+	 * @return Queue
+	 */
+	public function queue(): Queue {
+		return $this->queue;
 	}
 
 	/**
@@ -84,9 +104,12 @@ final class Tasks {
 		/**
 		 * Filters the starts of scheduled hook names that are never held.
 		 *
-		 * @param string[] $prefixes Default wp_privacy_ and recovery_mode_.
+		 * Action Scheduler's own hooks are on the list: holding its queue
+		 * runner would hold every action, not only the ones chosen.
+		 *
+		 * @param string[] $prefixes Default wp_privacy_, recovery_mode_ and action_scheduler.
 		 */
-		return array_values( array_filter( array_map( 'strval', (array) apply_filters( 'axle_staging_guard_cron_protected_prefixes', array( 'wp_privacy_', 'recovery_mode_' ) ) ) ) );
+		return array_values( array_filter( array_map( 'strval', (array) apply_filters( 'axle_staging_guard_cron_protected_prefixes', array( 'wp_privacy_', 'recovery_mode_', 'action_scheduler' ) ) ) ) );
 	}
 
 	/**
@@ -214,12 +237,18 @@ final class Tasks {
 	}
 
 	/**
-	 * Every scheduled hook, soonest first.
+	 * Every scheduled hook, from WP-Cron and Action Scheduler, soonest first.
 	 *
-	 * @return array<string, array{hook: string, next: int, schedule: string, interval: int, count: int, args: array, owner: string}>
+	 * @return array<string, array{hook: string, next: int, schedule: string, interval: int, count: int, args: array, owner: string, queue: int}> `count` is WP-Cron runs, `queue` pending Action Scheduler actions.
 	 */
 	public function hooks(): array {
-		$list = array();
+		/**
+		 * Filters how many scheduled hooks the screen lists at most.
+		 *
+		 * @param int $limit Default 500.
+		 */
+		$limit = max( 1, (int) apply_filters( 'axle_staging_guard_cron_list_limit', 500 ) );
+		$list  = array();
 
 		foreach ( _get_cron_array() as $timestamp => $events ) {
 			foreach ( $events as $hook => $instances ) {
@@ -235,6 +264,7 @@ final class Tasks {
 						'count'    => 0,
 						'args'     => (array) ( $first['args'] ?? array() ),
 						'owner'    => '',
+						'queue'    => 0,
 					);
 				}
 
@@ -242,12 +272,31 @@ final class Tasks {
 			}
 		}
 
-		/**
-		 * Filters how many scheduled hooks the screen lists at most.
-		 *
-		 * @param int $limit Default 500.
-		 */
-		$limit = max( 1, (int) apply_filters( 'axle_staging_guard_cron_list_limit', 500 ) );
+		foreach ( $this->queue->pending( $limit ) as $hook => $pending ) {
+			if ( isset( $list[ $hook ] ) ) {
+				$list[ $hook ]['queue'] = $pending['count'];
+				$list[ $hook ]['next']  = min( $list[ $hook ]['next'], $pending['next'] );
+				continue;
+			}
+
+			$list[ $hook ] = array(
+				'hook'     => $hook,
+				'next'     => $pending['next'],
+				'schedule' => '',
+				'interval' => 0,
+				'count'    => 0,
+				'args'     => array(),
+				'owner'    => '',
+				'queue'    => $pending['count'],
+			);
+		}
+
+		uasort(
+			$list,
+			static function ( array $a, array $b ): int {
+				return $a['next'] <=> $b['next'];
+			}
+		);
 
 		return array_slice( $list, 0, $limit, true );
 	}

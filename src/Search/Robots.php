@@ -78,7 +78,7 @@ final class Robots implements Service {
 		}
 
 		printf(
-			'<div class="notice notice-info"><p>%s</p></div>',
+			'<div class="notice notice-info is-dismissible"><p>%s</p></div>',
 			esc_html__( 'Axle Staging Guard is hiding this copy of the site from search engines, whatever the setting below says. The setting still applies on the live site.', 'axle-staging-guard' )
 		);
 	}
