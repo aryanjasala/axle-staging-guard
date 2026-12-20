@@ -185,7 +185,7 @@ final class Hold implements Service {
 			set_transient( self::TICK, 1, MINUTE_IN_SECONDS );
 			foreach ( $seen as list( $hook, $timestamp, $instances ) ) {
 				foreach ( $instances as $instance ) {
-					$this->record( $hook, $timestamp, (array) ( $instance['args'] ?? array() ) );
+					$this->record( $hook, $timestamp, $instance['args'] );
 				}
 			}
 		}
@@ -229,7 +229,7 @@ final class Hold implements Service {
 				foreach ( (array) $instances as $event ) {
 					$this->cli_events[ (string) $hook ][] = array(
 						'time'    => (int) $timestamp,
-						'args'    => (array) ( $event['args'] ?? array() ),
+						'args'    => $event['args'],
 						'repeats' => ! empty( $event['schedule'] ),
 					);
 				}
@@ -327,7 +327,7 @@ final class Hold implements Service {
 			}
 
 			$event = reset( $hooks[ $hook ] );
-			$args  = (array) ( $event['args'] ?? array() );
+			$args  = $event['args'];
 
 			/**
 			 * Fires just before a held task is run once by hand.
