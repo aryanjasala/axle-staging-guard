@@ -48,6 +48,7 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_http_mode` | filter | `( string $mode, string $environment )`. `allow`, `log` or `block`. An unknown value blocks |
 | `axle_staging_guard_http_allowed_hosts` | filter | `( string[] $hosts )`. Hosts that always go through. `*.example.com` covers subdomains |
 | `axle_staging_guard_http_blocked_hosts` | filter | `( string[] $hosts )`. Hosts that are always blocked, even in allow all and log only |
+| `axle_staging_guard_http_block_live_writes` | filter | `( bool $block )`. Whether a copy is stopped from sending POST, PUT, PATCH or DELETE to the live site's address. Default true. Reads are never stopped by it |
 | `axle_staging_guard_http_default_hosts` | filter | `( string[] $hosts )`. The built-in always-allowed hosts: WordPress.org and this site. Removing WordPress.org stops core updates on this copy |
 | `axle_staging_guard_http_decision` | filter | `( array $decision, string $url, array $args )`. The decision for one request: `action` (`allow`, `log`, `block`), `reason`, `host`, `path`, `method`. Never runs on the live site. Do not store `$url`, it may hold a key |
 | `axle_staging_guard_http_error_message` | filter | `( string $message, array $entry )`. The message of the `axle_staging_guard_http_blocked` error |
@@ -63,7 +64,8 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_log_cleared` | action | `( string $list, int $removed )`. A list was cleared by hand: `mail`, `http` or `held` |
 | `axle_staging_guard_gate_enabled` | filter | `( bool $on )`. Whether the password gate is on. It cannot turn the gate on for the live site |
 | `axle_staging_guard_gate_allow_request` | filter | `( bool $allowed, string $reason, string $path )`. Let a request past the gate. `$reason` is `user`, `ip`, `path`, `loopback`, `session`, `link` or empty. `loopback` is a signed request from this same site, made with `AxleUi::loopback_headers()`: it passes the gate and nothing else |
-| `axle_staging_guard_gate_user_allowed` | filter | `( bool $allowed, WP_User $user )`. Whether a logged-in user skips the gate. Default true for every logged-in user |
+| `axle_staging_guard_gate_user_allowed` | filter | `( bool $allowed, WP_User $user )`. Whether a logged-in user skips the gate. Default true for every logged-in user, or with the "Only people who can edit posts" setting, true for users with `edit_posts` |
+| `axle_staging_guard_gate_user_capability` | filter | `( string $capability )`. The capability a logged-in user needs to skip the gate when the gate is set to "Only people who can edit posts". Default `edit_posts` |
 | `axle_staging_guard_gate_bypass_paths` | filter | `( string[] $paths )`. Paths that skip the gate. `*` matches anything. REST routes are matched as `/wp-json/<route>` |
 | `axle_staging_guard_gate_allowed_ips` | filter | `( string[] $ips )`. Addresses and CIDR ranges that skip the gate |
 | `axle_staging_guard_gate_client_ip` | filter | `( string $ip, string $remote )`. The visitor's address, worked out from `REMOTE_ADDR` and the trusted proxies. `$remote` is `REMOTE_ADDR` |
@@ -112,6 +114,7 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_changes_content_limit` | filter | `( int $limit )`. Most edited posts listed. Default 100, between 1 and 500 |
 | `axle_staging_guard_changes_report` | filter | `( array $report )`. The finished report: `since`, `options`, `plugins`, `theme`, `roles` and `content` |
 | `axle_staging_guard_changes_script_lines` | filter | `( string[] $lines, array $report )`. The lines of the script for the live site |
+| `axle_staging_guard_changes_script_skip` | filter | `( string[] $names )`. Options the script never carries to the live site, written as comments. Default `siteurl` and `home`, the address of the copy. Options a copy's test mode switched are always skipped |
 | `axle_staging_guard_test_mode_finished` | action | `( string[] $items )`. A copy finished switching its ticked items |
 | `axle_staging_guard_test_mode_undone` | action | `( string $id )`. A person put an item back to what it was |
 | `axle_staging_guard_cron_protected_hooks` | filter | `( string[] $hooks )`. Scheduled hooks that are never held. Remove one to allow holding it. Names starting `wp_privacy_` or `recovery_mode_` are protected as well |
@@ -174,6 +177,7 @@ wp axle-staging-guard clear-log [--list=mail|http|all]
 
 wp axle-staging-guard gate on [--password=<password>]   # needs a password, set now or earlier
 wp axle-staging-guard gate off
+wp axle-staging-guard gate users <all|editors>   # which logged-in accounts skip the gate
 wp axle-staging-guard gate status [--format=json]
 wp axle-staging-guard gate link create <name> [--days=7] [--porcelain]   # prints the link
 wp axle-staging-guard gate link list [--format=table|csv|json|ids|count]
@@ -205,7 +209,7 @@ On **Tools > Staging Guard > Password gate** you can put one shared password in 
 
 **Behind a CDN or load balancer.** Every visitor arrives from the proxy's address, so one person's wrong passwords would lock everyone out, and the allowed IP addresses would never match. List the proxy in `AXLE_STAGING_GUARD_TRUSTED_PROXIES` (addresses and CIDR ranges, comma separated) or the `axle_staging_guard_trusted_proxies` filter. When a request comes from a trusted proxy, the visitor is the first address from the right of `X-Forwarded-For` that is not a trusted proxy, so a visitor who sends the header straight to the site cannot choose an address.
 
-**What it covers.** The front end, feeds, posting a comment, the REST API, `admin-ajax.php` (including the `wp_ajax_nopriv_*` actions that answer anonymous visitors) and WooCommerce `?wc-ajax=` requests, which the gate stops before WooCommerce answers them. Add `/wp-admin/admin-ajax.php` to the open paths if a webhook or monitor needs it. `admin-post.php` and `xmlrpc.php` are left alone.
+**What it covers.** The front end, feeds, posting a comment, the REST API, `admin-ajax.php` (including the `wp_ajax_nopriv_*` actions that answer anonymous visitors), `admin-post.php` (including the `admin_post_nopriv_*` actions) and WooCommerce `?wc-ajax=` requests, which the gate stops before WooCommerce answers them. Add `/wp-admin/admin-ajax.php` or `/wp-admin/admin-post.php` to the open paths if a webhook, form or monitor needs it. `xmlrpc.php` is left alone.
 
 **What it cannot cover.** Files in `wp-content/uploads` are served by the web server and never reach WordPress, so anyone with the exact address of an image or file can open it. Protect the folder at the server, for example with HTTP basic authentication for the whole staging site, if that matters.
 
@@ -213,7 +217,7 @@ On **Tools > Staging Guard > Password gate** you can put one shared password in 
 
 | Who | How |
 | --- | --- |
-| Logged-in users | Always, unless `axle_staging_guard_gate_user_allowed` says no. REST requests need a logged-in user too, for example with an application password. A cookie login without a REST nonce counts as not logged in |
+| Logged-in users | Every account by default. The gate setting "Logged-in people who skip the gate" can limit it to people who can edit posts (`edit_posts`, filterable with `axle_staging_guard_gate_user_capability`), so the customer or member accounts in a copied database see the password screen. `axle_staging_guard_gate_user_allowed` has the last word. REST requests need a logged-in user too, for example with an application password. A cookie login without a REST nonce counts as not logged in |
 | IP addresses | A list of addresses and CIDR ranges (IPv4 and IPv6). `REMOTE_ADDR`, or behind a trusted proxy the visitor's address from `X-Forwarded-For` (see above) |
 | Paths | A list such as `/health` or `/webhooks/*`. A `*` matches anything, and `/` alone is the home page. Paths are cleaned first, so `/health/../about` does not count as `/health`. A REST route is matched as `/wp-json/<route>`. A page request under an open path whose query string asks WordPress for other content (a post ID, a page name, a search, a feed, a post type, any public query var) is gated like any other, so `/` cannot show every post. `/*` and other patterns that match every path are refused when saved: they would turn the gate off |
 | Always open | `/robots.txt`, `/favicon.ico`, `/wp-login.php` and `/wp-cron.php` |
@@ -290,7 +294,7 @@ On its first request a copy takes a starting point: a short hash of every option
 - **Roles** added, removed or with other capabilities.
 - **Content and Site Editor**: posts, pages, templates, template parts, navigation and styles edited since the starting point. Only posts the current user can edit are listed.
 
-**Taking it to the live site.** The tab writes the settings and plugin switches as WP-CLI commands (`wp option update`, `wp plugin activate`). Secrets, content, Site Editor items, role capabilities and plugin installs are comments for a person to carry by hand. Nothing is applied from the screen: read the script, then run it on the live site. `wp axle-staging-guard changes script` prints the same text.
+**Taking it to the live site.** The tab writes the settings and plugin switches as WP-CLI commands (`wp option update`, `wp plugin activate`). Secrets, content, Site Editor items, role capabilities and plugin installs are comments for a person to carry by hand. Nothing is applied from the screen: read the script, then run it on the live site. `wp axle-staging-guard changes script` prints the same text. Both commands run as the first administrator and say so when `--user` is not passed, because edited content is listed only for a user who may edit it.
 
 "Start over" clears the list after a confirm step. It changes nothing on the site.
 
@@ -325,6 +329,8 @@ On a copy that is not live, requests made through the WordPress HTTP API (`wp_re
 | Block all except allowed hosts | Fails with a `WP_Error` (code `axle_staging_guard_http_blocked`) and is recorded |
 
 A fresh install starts on log only rather than block. Blocking everything on first activation also stops premium plugin updates and license checks, OAuth logins that exchange a token on the server, and oEmbed, which would leave a site that looks broken before anyone chose that. Log only changes nothing, and after a day of normal use the list shows which services the site calls, so the allowlist is written from facts. Site Health keeps recommending a decision while the mode is allow all.
+
+**Never write to the live site.** Before any of that, a request that would change something on the live site is stopped in every mode, even when the host is on the allowlist: any method except GET, HEAD and OPTIONS, to the live site's address. The production lock keeps only a hash, so the host of each request is hashed (with and without `www.`, and with its port) and compared with the lock, and with `AXLE_STAGING_GUARD_PRODUCTION_HOSTS` when that is set. Reads still follow the rules below, so oEmbed and image downloads from the live site work. The request fails with a `WP_Error`, is recorded with the reason `live_site`, and the `axle_staging_guard_http_decision` filter cannot undo it. It needs the lock or the production hosts to be set, and only covers requests through the WordPress HTTP API: code that opens its own cURL handle is not seen. Turn it off with the `axle_staging_guard_http_block_live_writes` filter.
 
 **Order of rules.** For each request: the blocklist first, which wins in every mode and over the allowlist. Then the hosts that are always allowed. Then your allowlist. Then the mode.
 
