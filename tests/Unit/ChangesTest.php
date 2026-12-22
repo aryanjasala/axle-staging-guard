@@ -107,18 +107,34 @@ final class ChangesTest extends TestCase {
 			}
 
 			public function prepare( $query, ...$args ) {
-				return $query;
+				if ( 1 === count( $args ) && is_array( $args[0] ) ) {
+					$args = $args[0];
+				}
+				$i = 0;
+
+				return preg_replace_callback(
+					'/%[sdi]/',
+					static function ( $m ) use ( &$i, $args ) {
+						return (string) $args[ $i++ ];
+					},
+					$query
+				);
+			}
+
+			public function esc_like( $text ) {
+				return addcslashes( $text, '_%\\\\' );
 			}
 
 			public function get_results( $query ) {
-				$out = array();
+				$limit = preg_match( '/LIMIT (\\d+)/', $query, $m ) ? (int) $m[1] : PHP_INT_MAX;
+				$out   = array();
 				foreach ( $this->test->rows() as $name => $value ) {
 					$out[] = array(
 						'option_name' => $name,
 						'hash'        => md5( serialize( $value ) ),
 					);
 				}
-				return $out;
+				return array_slice( $out, 0, $limit );
 			}
 		};
 	}
@@ -173,6 +189,36 @@ final class ChangesTest extends TestCase {
 		$this->assertTrue( $copy->exists() );
 	}
 
+	public function test_the_request_check_reads_the_small_marker_and_never_the_record(): void {
+		$copy = new Baseline( $this->environment( self::COPY ) );
+		$copy->maybe_take();
+
+		$this->assertSame( Environment::hash( self::COPY ), $this->options[ Baseline::MARKER ]['domain'] );
+		$this->assertArrayNotHasKey( 'options', $this->options[ Baseline::MARKER ], 'The marker holds no hashes.' );
+
+		unset( $this->options[ Baseline::OPTION ] );
+		$this->assertTrue( $copy->exists(), 'The check does not read the record.' );
+		$this->assertSame( array(), $this->report( $this->environment( self::COPY ) )->compute(), 'A record deleted by hand gives an empty report.' );
+	}
+
+	public function test_a_record_from_before_the_marker_gets_one(): void {
+		( new Baseline( $this->environment( self::COPY ) ) )->take();
+		unset( $this->options[ Baseline::MARKER ] );
+
+		$this->assertTrue( ( new Baseline( $this->environment( self::COPY ) ) )->exists() );
+		$this->assertSame( Environment::hash( self::COPY ), $this->options[ Baseline::MARKER ]['domain'] );
+	}
+
+	public function test_a_refresh_from_live_that_drops_the_marker_takes_a_new_record(): void {
+		( new Baseline( $this->environment( self::COPY ) ) )->take();
+		unset( $this->options[ Baseline::MARKER ], $this->options[ Baseline::OPTION ] );
+		$copy = new Baseline( $this->environment( self::COPY ) );
+
+		$this->assertFalse( $copy->exists() );
+		$copy->maybe_take();
+		$this->assertTrue( $copy->exists() );
+	}
+
 	public function test_the_record_holds_hashes_only_and_leaves_noise_out(): void {
 		( new Baseline( $this->environment( self::COPY ) ) )->maybe_take();
 		$record = $this->options[ Baseline::OPTION ];
@@ -219,6 +265,31 @@ final class ChangesTest extends TestCase {
 		$this->assertTrue( $rows['payment_api_key']['secret'] );
 		$this->assertNull( $rows['payment_api_key']['value'], 'A secret value is never read into the report.' );
 		$this->assertSame( 'array, 3 items', $rows['big']['value'] );
+	}
+
+	public function test_the_ignore_list_is_applied_in_the_query_so_transients_cannot_fill_the_limit(): void {
+		$likes = Baseline::sql_likes( array( '_transient_*', 'cron', 'widget_*_cache', 'a?b', 'x[y]', '' ) );
+
+		$this->assertSame( array( '\\_transient\\_%', 'cron', 'widget\\_%\\_cache' ), $likes );
+	}
+
+	public function test_a_scan_that_hits_the_row_limit_says_so_and_never_calls_missing_rows_removed(): void {
+		Filters\expectApplied( 'axle_staging_guard_changes_option_limit' )->andReturn( 100 );
+
+		$environment = $this->environment( self::COPY );
+		( new Baseline( $environment ) )->take();
+
+		$this->assertFalse( $this->report( $environment )->compute()['cut'] );
+
+		for ( $i = 0; $i < 120; $i++ ) {
+			$this->rows[ sprintf( 'zz_extra_%03d', $i ) ] = 'x';
+		}
+		$this->sync_options();
+
+		$report = $this->report( $environment )->compute();
+
+		$this->assertTrue( $report['cut'] );
+		$this->assertSame( array(), array_filter( $report['options'], fn( $row ) => 'removed' === $row['change'] ) );
 	}
 
 	public function test_noise_options_never_show_up(): void {
@@ -312,6 +383,69 @@ final class ChangesTest extends TestCase {
 		foreach ( array( 'blogname', 'permalink_structure', 'show_on_front' ) as $name ) {
 			$this->assertFalse( Report::looks_secret( $name ), $name );
 		}
+	}
+
+	public function test_the_script_leaves_test_mode_switches_and_the_copy_address_as_comments(): void {
+		$this->options['woocommerce_stripe_settings'] = array( 'testmode' => 'yes' );
+		$this->options['siteurl']                     = 'https://staging.example.test';
+		$this->options['home']                        = 'https://staging.example.test';
+		$this->options['blogname']                    = 'Shop';
+
+		$script = Handoff::script(
+			array(
+				'options' => array(
+					array( 'name' => 'woocommerce_stripe_settings', 'change' => 'changed', 'secret' => false, 'guard' => true ),
+					array( 'name' => 'siteurl', 'change' => 'changed', 'secret' => false, 'guard' => false ),
+					array( 'name' => 'home', 'change' => 'changed', 'secret' => false ),
+					array( 'name' => 'blogname', 'change' => 'changed', 'secret' => false, 'guard' => false ),
+				),
+			)
+		);
+
+		$this->assertStringContainsString( '# Skipped, switched by test mode on this copy: woocommerce_stripe_settings', $script );
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: siteurl', $script );
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: home', $script );
+		$this->assertStringNotContainsString( 'wp option update \'siteurl\'', $script );
+		$this->assertStringNotContainsString( 'testmode', $script );
+		$this->assertStringContainsString( "wp option update 'blogname' 'Shop'", $script );
+	}
+
+	public function test_the_script_skip_list_has_a_filter(): void {
+		Filters\expectApplied( 'axle_staging_guard_changes_script_skip' )->andReturn( array( 'blogname' ) );
+		$this->options['blogname'] = 'Shop';
+
+		$script = Handoff::script( array( 'options' => array( array( 'name' => 'blogname', 'change' => 'changed', 'secret' => false ) ) ) );
+
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: blogname', $script );
+	}
+
+	public function test_secret_keys_inside_an_array_option_are_found(): void {
+		$this->assertTrue( Report::has_secret_key( array( 'testmode' => 'yes', 'test_secret_key' => 'sk_test_1' ) ) );
+		$this->assertTrue( Report::has_secret_key( array( 'gateway' => array( 'webhook_secret' => 'x' ) ) ) );
+		$this->assertTrue( Report::has_secret_key( (object) array( 'password' => 'x' ) ) );
+		$this->assertFalse( Report::has_secret_key( array( 'testmode' => 'yes', 'title' => 'Card' ) ) );
+		$this->assertFalse( Report::has_secret_key( 'plain' ) );
+	}
+
+	public function test_an_array_option_with_a_secret_key_is_hidden_in_the_report_and_the_script(): void {
+		$environment = $this->environment( self::COPY );
+		( new Baseline( $environment ) )->take();
+
+		$this->rows['gateway_settings'] = array( 'title' => 'Card', 'test_secret_key' => 'sk_test_123' );
+		$this->sync_options();
+
+		$report = $this->report( $environment )->compute();
+		$rows   = array_column( $report['options'], null, 'name' );
+
+		$this->assertTrue( $rows['gateway_settings']['secret'] );
+		$this->assertNull( $rows['gateway_settings']['value'] );
+
+		$script = Handoff::script(
+			array( 'options' => array( array( 'name' => 'gateway_settings', 'change' => 'added', 'secret' => false ) ) )
+		);
+
+		$this->assertStringNotContainsString( 'sk_test_123', $script );
+		$this->assertStringContainsString( '# Skipped, a key inside looks like a secret: gateway_settings', $script );
 	}
 
 	public function test_the_script_carries_settings_and_leaves_secrets_and_content_as_comments(): void {

@@ -29,13 +29,14 @@ Axle Staging Guard prevents all of these, on every copy that is not the live sit
 * Keeps a list of the last 50 stopped emails (recipient, subject and time), so you can see what would have gone out. Turn on "keep message bodies" to check email content as well.
 * Sends a test email from the settings screen, so you can see exactly what happens to email from this copy.
 * Blocks outgoing API calls except to hosts you allow, or just logs them. It covers requests made through the WordPress HTTP API, which is what payment gateways, CRM and marketing plugins, webhook plugins, Slack notifications and license checks use. A blocked call fails with a clear error, never a fake success.
+* Never lets a copy write to the live site. A POST, PUT, PATCH or DELETE to the live site's address is stopped in every mode, even on the allowed list, and logged as a call to the live site. Reads still follow your rules. It needs the production lock or the production hosts to be set.
 * Always lets through what WordPress needs: wordpress.org and its subdomains (updates, translations, the plugin directory), the site's own address and localhost. Add your own hosts, with wildcards like `*.example.com`.
 * Keeps a list of the stopped or logged calls: method, host, path, the plugin that made them and how often. No query strings, bodies or headers, and keys in webhook URLs are masked.
 * "Test a URL" shows what would happen to a request, without sending it.
 * Hides the site from search engines with an `X-Robots-Tag` header, a `noindex, nofollow` robots meta tag and a robots.txt that blocks everything, and turns off the XML sitemap.
 * Colours the whole admin bar (orange for staging, blue for development, green for local) and labels it, on the dashboard and on the front end.
 * Adds the environment to every browser tab title, for example "[Staging] Posts", so the right tab is easy to find.
-* Puts a password in front of the copy. Visitors who are not logged in see a small password screen instead of the site. It is off until you turn it on, and the screen is never cached or indexed. Logged-in users, IP addresses and paths you list (a health check, a webhook) skip it, and wrong passwords lock an address out for a while.
+* Puts a password in front of the copy. Visitors who are not logged in see a small password screen instead of the site. It is off until you turn it on, and the screen is never cached or indexed. Logged-in users (everyone with an account, or only people who can edit posts, your choice), IP addresses and paths you list (a health check, a webhook) skip it, and wrong passwords lock an address out for a while.
 * Makes share links for the gate: one named link per person ("For Priya at the client"), valid for 1 to 30 days, with the time it was last used in the list. Revoke a link and that person is out on their next page view. No account needed.
 * Keeps the copy's own settings across a refresh from live. The gate, its share links, the allowed hosts and the held tasks are saved in a closed file in the uploads folder, and come back on the first request after the database is replaced. A notice on the plugin screen lists what came back, with Undo.
 * Lists every scheduled task (WP-Cron and Action Scheduler) with its owner and next run, and holds the ones you tick on staging, such as a weekly newsletter export, a subscription renewal or a webhook delivery. Tasks that look risky are ticked for you, but nothing is held until you save. A held task is listed with when it was due, never dropped silently, and you can run it once by hand. WordPress's own clean-up and privacy tasks cannot be held.
@@ -132,7 +133,7 @@ Add it under Tools > Staging Guard > "Calls to other services" > Allowed hosts, 
 
 = Who sees the password screen, and who skips it? =
 
-Visitors who are not logged in. Logged-in users, the IP addresses and ranges you list, and the paths you list skip it. The login screen, WP-Cron and robots.txt always stay open. REST API requests need a logged-in user, for example with an application password. The gate covers the front end, feeds, posting a comment, the REST API and admin-ajax.php. It does not cover admin-post.php or xmlrpc.php. It never runs on the live site. An open path never opens a search, a feed or another post asked for in its query string, and `/` alone opens only the home page.
+Visitors who are not logged in. Logged-in users skip it: every account by default, or with one setting only people who can edit posts, so the customer accounts in a copied shop see the password screen. The IP addresses and ranges you list, and the paths you list, skip it too. The login screen, WP-Cron and robots.txt always stay open. REST API requests need a logged-in user, for example with an application password. The gate covers the front end, feeds, posting a comment, the REST API, admin-ajax.php and admin-post.php. It does not cover xmlrpc.php. It never runs on the live site. An open path never opens a search, a feed or another post asked for in its query string, and `/` alone opens only the home page.
 
 = How does a share link work? =
 
@@ -140,11 +141,11 @@ Make one under Tools > Staging Guard > Password gate: type who it is for and pic
 
 = Does the password gate cover images and files in wp-content/uploads? =
 
-No. Files in the uploads folder are served by the web server and never reach WordPress, so the gate cannot ask for a password there. Anyone with the exact address of a file can open it. If that matters, protect the folder at the server, for example with HTTP basic authentication for the whole staging site. Pages, feeds, comment posting, the REST API and admin-ajax.php are covered.
+No. Files in the uploads folder are served by the web server and never reach WordPress, so the gate cannot ask for a password there. Anyone with the exact address of a file can open it. If that matters, protect the folder at the server, for example with HTTP basic authentication for the whole staging site. Pages, feeds, comment posting, the REST API, admin-ajax.php and admin-post.php are covered.
 
-= Does the gate cover WooCommerce and admin-ajax.php? =
+= Does the gate cover WooCommerce, admin-ajax.php and admin-post.php? =
 
-Yes. Since this version, anonymous admin-ajax.php requests are behind the gate on gated copies. A visitor who is not logged in and has no password cookie gets the password screen for `?wc-ajax=` requests and an error from admin-ajax.php, so cart fragments, live search and checkout do not answer anonymous visitors. If a webhook, a monitor or a front-end feature that works for visitors needs it, open the path: Tools > Staging Guard > Password gate > "Skip the gate for paths", one per line, for example `/wp-admin/admin-ajax.php`. Visitors who entered the password or used a share link are let through already.
+Yes. Since this version, anonymous admin-ajax.php requests are behind the gate on gated copies. A visitor who is not logged in and has no password cookie gets the password screen for `?wc-ajax=` requests and an error from admin-ajax.php, so cart fragments, live search and checkout do not answer anonymous visitors. If a webhook, a monitor or a front-end feature that works for visitors needs it, open the path: Tools > Staging Guard > Password gate > "Skip the gate for paths", one per line, for example `/wp-admin/admin-ajax.php` or `/wp-admin/admin-post.php`. Since this version, anonymous admin-post.php forms (contact forms, signups) are gated too. Visitors who entered the password or used a share link are let through already.
 
 = Which plugins can it put in test mode, and what exactly does it change? =
 

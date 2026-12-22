@@ -283,6 +283,39 @@ final class Environment {
 	}
 
 	/**
+	 * Whether an address is the live site's: a host from the production hosts, or one whose hash is the production lock's.
+	 *
+	 * The lock keeps only a hash, so the address is hashed to compare, with and without "www.",
+	 * and with the port when the address has one. Nothing is known when neither is set.
+	 *
+	 * @param string $host Lowercase host of an address, without a port.
+	 * @param string $port Port of the address, or an empty string.
+	 * @return bool
+	 */
+	public function is_live_host( string $host, string $port = '' ): bool {
+		$host = strtolower( $host );
+		if ( '' === $host ) {
+			return false;
+		}
+
+		$candidates = $this->domain_variants( $host );
+		if ( '' !== $port ) {
+			$candidates = array_merge( $candidates, $this->domain_variants( $host . ':' . $port ) );
+		}
+
+		$known = array_flip( $this->production_hosts() );
+		$hash  = (string) $this->settings->get( 'production_hash' );
+
+		foreach ( $candidates as $candidate ) {
+			if ( isset( $known[ $candidate ] ) || ( '' !== $hash && hash_equals( $hash, self::hash( $candidate ) ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * A domain with and without "www.", which are almost always the same site.
 	 *
 	 * @param string $domain Domain name, with port if any.

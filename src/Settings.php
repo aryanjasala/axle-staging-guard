@@ -43,6 +43,8 @@ final class Settings {
 		'gate_ips'        => array(),
 		'gate_paths'      => array(),
 		'gate_links'      => array(),
+		// Which logged-in accounts skip the gate: all of them, or only people who can edit posts.
+		'gate_users'      => 'all',
 		// Scheduled tasks to hold on staging, and the tasks the person has already decided about.
 		'cron_held'       => array(),
 		'cron_decided'    => array(),
@@ -77,7 +79,7 @@ final class Settings {
 	/**
 	 * All settings in effect: saved values, defaults, then wp-config.php constants.
 	 *
-	 * @return array{mail_mode: string, redirect_to: string, allowlist: string[], keep_bodies: bool, noindex: bool, http_mode: string, http_allowlist: string[], http_blocklist: string[], production_hash: string, log_version: int, gate_enabled: bool, gate_hash: string, gate_secret: string, gate_raw: bool, gate_ips: string[], gate_paths: string[], gate_links: array[], cron_held: string[], cron_decided: string[], test_mode: array, copy_stamp: array, live_values: array, push: array, push_undo: array, copy_profile: array, profile_undo: array}
+	 * @return array{mail_mode: string, redirect_to: string, allowlist: string[], keep_bodies: bool, noindex: bool, http_mode: string, http_allowlist: string[], http_blocklist: string[], production_hash: string, log_version: int, gate_enabled: bool, gate_hash: string, gate_secret: string, gate_raw: bool, gate_ips: string[], gate_paths: string[], gate_links: array[], gate_users: string, cron_held: string[], cron_decided: string[], test_mode: array, copy_stamp: array, live_values: array, push: array, push_undo: array, copy_profile: array, profile_undo: array}
 	 */
 	public function all(): array {
 		$all = $this->saved();

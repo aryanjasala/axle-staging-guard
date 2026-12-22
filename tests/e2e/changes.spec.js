@@ -4,13 +4,14 @@ require( './profile-off' );
 const PAGE = '/wp-admin/tools.php?page=axle-staging-guard&tab=changes';
 const OPTION = 'axle_staging_guard_settings';
 const BASELINE = 'axle_staging_guard_baseline';
+const MARKER = 'axle_staging_guard_baseline_marker';
 
 const lockTo = ( host ) => wpEval( `$s = (array) get_option( '${ OPTION }', array() ); $s['production_hash'] = AryanX\\Axle\\StagingGuard\\Environment::hash( ${ host } ); update_option( '${ OPTION }', $s, false );` );
 const copy = () => lockTo( `'live.example.com'` );
 const live = () => lockTo( `wp_parse_url( home_url(), PHP_URL_HOST ) . ':' . wp_parse_url( home_url(), PHP_URL_PORT )` );
 
 const cleanup = () => {
-	wpEval( `delete_option( '${ OPTION }' ); delete_option( '${ BASELINE }' ); delete_option( 'axle_e2e_changed_setting' ); delete_option( 'axle_e2e_api_key' ); foreach ( get_posts( array( 'post_type' => 'page', 'title' => 'Changes e2e page', 'post_status' => 'any', 'numberposts' => 20, 'fields' => 'ids' ) ) as $id ) { wp_delete_post( $id, true ); }` );
+	wpEval( `delete_option( '${ OPTION }' ); delete_option( '${ BASELINE }' ); delete_option( '${ MARKER }' ); delete_option( 'axle_e2e_changed_setting' ); delete_option( 'axle_e2e_api_key' ); foreach ( get_posts( array( 'post_type' => 'page', 'title' => 'Changes e2e page', 'post_status' => 'any', 'numberposts' => 20, 'fields' => 'ids' ) ) as $id ) { wp_delete_post( $id, true ); }` );
 };
 
 test.describe( 'What changed on this copy', () => {
