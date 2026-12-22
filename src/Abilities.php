@@ -271,6 +271,7 @@ final class Abilities implements Service {
 					'tracked' => array( 'type' => 'boolean' ),
 					'since'   => array( 'type' => 'string' ),
 					'total'   => array( 'type' => 'integer' ),
+					'cut'     => array( 'type' => 'boolean' ),
 					'options' => array(
 						'type'  => 'array',
 						'items' => array( 'type' => 'object' ),
@@ -473,6 +474,7 @@ final class Abilities implements Service {
 				'tracked' => false,
 				'since'   => '',
 				'total'   => 0,
+				'cut'     => false,
 				'options' => array(),
 				'plugins' => array(),
 				'theme'   => null,
@@ -485,6 +487,7 @@ final class Abilities implements Service {
 			'tracked' => true,
 			'since'   => gmdate( 'c', (int) $report['since'] ),
 			'total'   => Report::count( $report ),
+			'cut'     => ! empty( $report['cut'] ),
 			'options' => array_map(
 				static function ( array $row ): array {
 					return array(
