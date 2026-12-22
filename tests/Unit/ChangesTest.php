@@ -314,6 +314,40 @@ final class ChangesTest extends TestCase {
 		}
 	}
 
+	public function test_the_script_leaves_test_mode_switches_and_the_copy_address_as_comments(): void {
+		$this->options['woocommerce_stripe_settings'] = array( 'testmode' => 'yes' );
+		$this->options['siteurl']                     = 'https://staging.example.test';
+		$this->options['home']                        = 'https://staging.example.test';
+		$this->options['blogname']                    = 'Shop';
+
+		$script = Handoff::script(
+			array(
+				'options' => array(
+					array( 'name' => 'woocommerce_stripe_settings', 'change' => 'changed', 'secret' => false, 'guard' => true ),
+					array( 'name' => 'siteurl', 'change' => 'changed', 'secret' => false, 'guard' => false ),
+					array( 'name' => 'home', 'change' => 'changed', 'secret' => false ),
+					array( 'name' => 'blogname', 'change' => 'changed', 'secret' => false, 'guard' => false ),
+				),
+			)
+		);
+
+		$this->assertStringContainsString( '# Skipped, switched by test mode on this copy: woocommerce_stripe_settings', $script );
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: siteurl', $script );
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: home', $script );
+		$this->assertStringNotContainsString( 'wp option update \'siteurl\'', $script );
+		$this->assertStringNotContainsString( 'testmode', $script );
+		$this->assertStringContainsString( "wp option update 'blogname' 'Shop'", $script );
+	}
+
+	public function test_the_script_skip_list_has_a_filter(): void {
+		Filters\expectApplied( 'axle_staging_guard_changes_script_skip' )->andReturn( array( 'blogname' ) );
+		$this->options['blogname'] = 'Shop';
+
+		$script = Handoff::script( array( 'options' => array( array( 'name' => 'blogname', 'change' => 'changed', 'secret' => false ) ) ) );
+
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: blogname', $script );
+	}
+
 	public function test_the_script_carries_settings_and_leaves_secrets_and_content_as_comments(): void {
 		$this->options['blogname']  = "O'Brien's shop";
 		$this->options['big']       = array( 'a' => 1 );
