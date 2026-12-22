@@ -86,6 +86,31 @@ final class GateCommand {
 	}
 
 	/**
+	 * Chooses which logged-in accounts skip the gate.
+	 *
+	 * ## OPTIONS
+	 *
+	 * <who>
+	 * : all (every account) or editors (only people who can edit posts).
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     wp axle-staging-guard gate users editors
+	 *
+	 * @param array $args Positional arguments.
+	 */
+	public function users( array $args ): void {
+		$who = (string) ( $args[0] ?? '' );
+
+		if ( ! in_array( $who, array( 'all', 'editors' ), true ) ) {
+			\WP_CLI::error( 'Use "all" or "editors".' );
+		}
+
+		$this->settings->update( array( 'gate_users' => $who ) );
+		\WP_CLI::success( 'editors' === $who ? 'Only people who can edit posts skip the gate.' : 'Every logged-in account skips the gate.' );
+	}
+
+	/**
 	 * Shows the state of the gate.
 	 *
 	 * ## OPTIONS
