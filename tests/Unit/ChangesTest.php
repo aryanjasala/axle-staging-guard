@@ -355,6 +355,69 @@ final class ChangesTest extends TestCase {
 		}
 	}
 
+	public function test_the_script_leaves_test_mode_switches_and_the_copy_address_as_comments(): void {
+		$this->options['woocommerce_stripe_settings'] = array( 'testmode' => 'yes' );
+		$this->options['siteurl']                     = 'https://staging.example.test';
+		$this->options['home']                        = 'https://staging.example.test';
+		$this->options['blogname']                    = 'Shop';
+
+		$script = Handoff::script(
+			array(
+				'options' => array(
+					array( 'name' => 'woocommerce_stripe_settings', 'change' => 'changed', 'secret' => false, 'guard' => true ),
+					array( 'name' => 'siteurl', 'change' => 'changed', 'secret' => false, 'guard' => false ),
+					array( 'name' => 'home', 'change' => 'changed', 'secret' => false ),
+					array( 'name' => 'blogname', 'change' => 'changed', 'secret' => false, 'guard' => false ),
+				),
+			)
+		);
+
+		$this->assertStringContainsString( '# Skipped, switched by test mode on this copy: woocommerce_stripe_settings', $script );
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: siteurl', $script );
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: home', $script );
+		$this->assertStringNotContainsString( 'wp option update \'siteurl\'', $script );
+		$this->assertStringNotContainsString( 'testmode', $script );
+		$this->assertStringContainsString( "wp option update 'blogname' 'Shop'", $script );
+	}
+
+	public function test_the_script_skip_list_has_a_filter(): void {
+		Filters\expectApplied( 'axle_staging_guard_changes_script_skip' )->andReturn( array( 'blogname' ) );
+		$this->options['blogname'] = 'Shop';
+
+		$script = Handoff::script( array( 'options' => array( array( 'name' => 'blogname', 'change' => 'changed', 'secret' => false ) ) ) );
+
+		$this->assertStringContainsString( '# Skipped, this is the address of the copy: blogname', $script );
+	}
+
+	public function test_secret_keys_inside_an_array_option_are_found(): void {
+		$this->assertTrue( Report::has_secret_key( array( 'testmode' => 'yes', 'test_secret_key' => 'sk_test_1' ) ) );
+		$this->assertTrue( Report::has_secret_key( array( 'gateway' => array( 'webhook_secret' => 'x' ) ) ) );
+		$this->assertTrue( Report::has_secret_key( (object) array( 'password' => 'x' ) ) );
+		$this->assertFalse( Report::has_secret_key( array( 'testmode' => 'yes', 'title' => 'Card' ) ) );
+		$this->assertFalse( Report::has_secret_key( 'plain' ) );
+	}
+
+	public function test_an_array_option_with_a_secret_key_is_hidden_in_the_report_and_the_script(): void {
+		$environment = $this->environment( self::COPY );
+		( new Baseline( $environment ) )->take();
+
+		$this->rows['gateway_settings'] = array( 'title' => 'Card', 'test_secret_key' => 'sk_test_123' );
+		$this->sync_options();
+
+		$report = $this->report( $environment )->compute();
+		$rows   = array_column( $report['options'], null, 'name' );
+
+		$this->assertTrue( $rows['gateway_settings']['secret'] );
+		$this->assertNull( $rows['gateway_settings']['value'] );
+
+		$script = Handoff::script(
+			array( 'options' => array( array( 'name' => 'gateway_settings', 'change' => 'added', 'secret' => false ) ) )
+		);
+
+		$this->assertStringNotContainsString( 'sk_test_123', $script );
+		$this->assertStringContainsString( '# Skipped, a key inside looks like a secret: gateway_settings', $script );
+	}
+
 	public function test_the_script_carries_settings_and_leaves_secrets_and_content_as_comments(): void {
 		$this->options['blogname']  = "O'Brien's shop";
 		$this->options['big']       = array( 'a' => 1 );
