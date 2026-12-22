@@ -176,6 +176,7 @@ wp axle-staging-guard clear-log [--list=mail|http|all]
 
 wp axle-staging-guard gate on [--password=<password>]   # needs a password, set now or earlier
 wp axle-staging-guard gate off
+wp axle-staging-guard gate users <all|editors>   # which logged-in accounts skip the gate
 wp axle-staging-guard gate status [--format=json]
 wp axle-staging-guard gate link create <name> [--days=7] [--porcelain]   # prints the link
 wp axle-staging-guard gate link list [--format=table|csv|json|ids|count]
