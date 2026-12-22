@@ -426,13 +426,25 @@ final class Gate implements Service {
 	 * @return bool
 	 */
 	private function user_allowed( \WP_User $user ): bool {
+		$allowed = true;
+
+		if ( 'editors' === $this->settings->get( 'gate_users' ) ) {
+			/**
+			 * Filters the capability a logged-in user needs to skip the gate, when the gate is set to let in only people who can edit.
+			 *
+			 * @param string $capability Default edit_posts.
+			 */
+			$capability = (string) apply_filters( 'axle_staging_guard_gate_user_capability', 'edit_posts' );
+			$allowed    = '' !== $capability && user_can( $user, $capability );
+		}
+
 		/**
 		 * Filters whether a logged-in user skips the gate.
 		 *
-		 * @param bool     $allowed Default true for every logged-in user.
+		 * @param bool     $allowed True for every logged-in user, or with the "only people who can edit" setting, for users with the capability.
 		 * @param \WP_User $user    The user.
 		 */
-		return (bool) apply_filters( 'axle_staging_guard_gate_user_allowed', true, $user );
+		return (bool) apply_filters( 'axle_staging_guard_gate_user_allowed', $allowed, $user );
 	}
 
 	/**
