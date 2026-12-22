@@ -14,9 +14,10 @@ defined( 'ABSPATH' ) || exit;
  * here: the script is text to read, edit and run by hand.
  *
  * Plain settings become `wp option update` lines. Secrets, options the copy's
- * test mode switched, the copy's address, option values too large to carry and everything that has no safe command (plugin installs,
- * role capabilities, content, Site Editor items) are comments, so the script
- * says what was left for a person.
+ * test mode switched, the copy's address, option values too large to carry and
+ * everything that has no safe command (plugin installs, role capabilities,
+ * content, Site Editor items) are comments, so the script says what was left
+ * for a person.
  */
 final class Handoff {
 
