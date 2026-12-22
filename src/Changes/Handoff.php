@@ -92,6 +92,11 @@ final class Handoff {
 
 		$value = get_option( $name );
 
+		// The report may be older than the value, so look inside it again.
+		if ( Report::has_secret_key( $value ) ) {
+			return '# Skipped, a key inside looks like a secret: ' . self::plain( $name );
+		}
+
 		if ( is_scalar( $value ) ) {
 			return 'wp option update ' . escapeshellarg( $name ) . ' ' . escapeshellarg( (string) $value );
 		}
