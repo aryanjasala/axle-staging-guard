@@ -163,6 +163,10 @@ final class ChangesCommand {
 			$report = $this->report->compute();
 		}
 
+		if ( ! empty( $report['cut'] ) ) {
+			\WP_CLI::warning( 'This site has more settings than the scan reads, so the list of settings may be incomplete. Raise the limit with the axle_staging_guard_changes_option_limit filter.' );
+		}
+
 		return $report;
 	}
 

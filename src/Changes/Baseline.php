@@ -28,6 +28,13 @@ final class Baseline implements Service {
 	public const OPTION = 'axle_staging_guard_baseline';
 
 	/**
+	 * A few bytes that say which address the record is for. It autoloads, so the
+	 * check on every request costs nothing, and the large record is read only
+	 * when a person asks for the report.
+	 */
+	public const MARKER = 'axle_staging_guard_baseline_marker';
+
+	/**
 	 * Environment detection.
 	 *
 	 * @var Environment
@@ -54,7 +61,7 @@ final class Baseline implements Service {
 	/**
 	 * The record, or an empty array when none was taken for this address.
 	 *
-	 * @return array{at?: int, domain?: string, options?: array<string, string>, plugins?: array<string, string>, active?: string[], theme?: string, roles?: array<string, string>}
+	 * @return array{at?: int, domain?: string, cut?: bool, options?: array<string, string>, plugins?: array<string, string>, active?: string[], theme?: string, roles?: array<string, string>}
 	 */
 	public function get(): array {
 		$record = get_option( self::OPTION, array() );
@@ -72,9 +79,28 @@ final class Baseline implements Service {
 	 * @return bool
 	 */
 	public function exists(): bool {
+		$marker = get_option( self::MARKER, array() );
+		$domain = Environment::hash( $this->environment->domain() );
+
+		if ( is_array( $marker ) && isset( $marker['domain'] ) ) {
+			return $domain === $marker['domain'];
+		}
+
+		// A record from before the marker existed: read it once and write the marker for it.
 		$record = $this->get();
 
-		return isset( $record['domain'] ) && Environment::hash( $this->environment->domain() ) === $record['domain'];
+		if ( isset( $record['domain'] ) ) {
+			update_option(
+				self::MARKER,
+				array(
+					'domain' => $record['domain'],
+					'at'     => (int) $record['at'],
+				),
+				true
+			);
+		}
+
+		return isset( $record['domain'] ) && $domain === $record['domain'];
 	}
 
 	/**
@@ -96,10 +122,12 @@ final class Baseline implements Service {
 	 * @return array The record.
 	 */
 	public function take(): array {
+		$scan   = self::scan();
 		$record = array(
 			'at'      => time(),
 			'domain'  => Environment::hash( $this->environment->domain() ),
-			'options' => self::option_hashes(),
+			'options' => $scan['hashes'],
+			'cut'     => $scan['cut'],
 			'plugins' => self::plugin_versions(),
 			'active'  => self::active_plugins(),
 			'theme'   => (string) get_option( 'stylesheet', '' ),
@@ -107,6 +135,14 @@ final class Baseline implements Service {
 		);
 
 		update_option( self::OPTION, $record, false );
+		update_option(
+			self::MARKER,
+			array(
+				'domain' => $record['domain'],
+				'at'     => $record['at'],
+			),
+			true
+		);
 
 		/**
 		 * Fires after the record of a copy's starting point was taken.
@@ -124,10 +160,25 @@ final class Baseline implements Service {
 	 * @return array<string, string>
 	 */
 	public static function option_hashes(): array {
+		return self::scan()['hashes'];
+	}
+
+	/**
+	 * Reads the option rows, leaving out the ignored names in the query itself.
+	 *
+	 * The ignore list is applied in SQL first, so caches that sort before real settings
+	 * (transients) cannot use up the row limit. `cut` says the limit was still reached.
+	 *
+	 * @return array{hashes: array<string, string>, cut: bool}
+	 */
+	public static function scan(): array {
 		global $wpdb;
 
 		if ( ! is_object( $wpdb ) || ! isset( $wpdb->options ) ) {
-			return array();
+			return array(
+				'hashes' => array(),
+				'cut'    => false,
+			);
 		}
 
 		/**
@@ -135,14 +186,29 @@ final class Baseline implements Service {
 		 *
 		 * @param int $limit Default 20000. Clamped between 100 and 100000.
 		 */
-		$limit = max( 100, min( 100000, (int) apply_filters( 'axle_staging_guard_changes_option_limit', 20000 ) ) );
+		$limit    = max( 100, min( 100000, (int) apply_filters( 'axle_staging_guard_changes_option_limit', 20000 ) ) );
+		$patterns = self::ignored_patterns();
+		$likes    = self::sql_likes( $patterns );
+		$where    = '';
+		$args     = array( $wpdb->options );
+
+		foreach ( $likes as $like ) {
+			$where .= ' AND option_name NOT LIKE %s';
+			$args[] = $like;
+		}
+		$args[] = $limit + 1;
 
 		// A hash made by the database, so no option value is loaded into PHP. Read only, once per request on a copy's first request or on the Changes screen.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Needed to hash values without loading them.
-		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT option_name, MD5(option_value) AS hash FROM %i ORDER BY option_name ASC LIMIT %d', $wpdb->options, $limit ), ARRAY_A );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Needed to hash values without loading them. The placeholders are built from a fixed list.
+		$rows = (array) $wpdb->get_results( $wpdb->prepare( 'SELECT option_name, MD5(option_value) AS hash FROM %i WHERE 1=1' . $where . ' ORDER BY option_name ASC LIMIT %d', $args ), ARRAY_A );
+		$cut  = count( $rows ) > $limit;
 
-		$patterns = self::ignored_patterns();
-		$hashes   = array();
+		if ( $cut ) {
+			$rows = array_slice( $rows, 0, $limit );
+		}
+
+		// Patterns SQL cannot express still apply here.
+		$hashes = array();
 		foreach ( $rows as $row ) {
 			$name = (string) ( $row['option_name'] ?? '' );
 			if ( '' !== $name && ! self::is_ignored( $name, $patterns ) ) {
@@ -150,7 +216,38 @@ final class Baseline implements Service {
 			}
 		}
 
-		return $hashes;
+		return array(
+			'hashes' => $hashes,
+			'cut'    => $cut,
+		);
+	}
+
+	/**
+	 * The ignore patterns that plain `NOT LIKE` can express.
+	 *
+	 * @param string[] $patterns From ignored_patterns(). Only `*` wildcards qualify.
+	 * @return string[] LIKE patterns, escaped.
+	 */
+	public static function sql_likes( array $patterns ): array {
+		global $wpdb;
+
+		$likes = array();
+
+		foreach ( $patterns as $pattern ) {
+			if ( '' === $pattern || false !== strpbrk( $pattern, '?[\\' ) ) {
+				continue;
+			}
+
+			$parts   = array_map(
+				static function ( string $part ) use ( $wpdb ): string {
+					return $wpdb->esc_like( $part );
+				},
+				explode( '*', $pattern )
+			);
+			$likes[] = implode( '%', $parts );
+		}
+
+		return array_values( array_unique( $likes ) );
 	}
 
 	/**

@@ -112,6 +112,7 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_changes_content_limit` | filter | `( int $limit )`. Most edited posts listed. Default 100, between 1 and 500 |
 | `axle_staging_guard_changes_report` | filter | `( array $report )`. The finished report: `since`, `options`, `plugins`, `theme`, `roles` and `content` |
 | `axle_staging_guard_changes_script_lines` | filter | `( string[] $lines, array $report )`. The lines of the script for the live site |
+| `axle_staging_guard_changes_script_skip` | filter | `( string[] $names )`. Options the script never carries to the live site, written as comments. Default `siteurl` and `home`, the address of the copy. Options a copy's test mode switched are always skipped |
 | `axle_staging_guard_test_mode_finished` | action | `( string[] $items )`. A copy finished switching its ticked items |
 | `axle_staging_guard_test_mode_undone` | action | `( string $id )`. A person put an item back to what it was |
 | `axle_staging_guard_cron_protected_hooks` | filter | `( string[] $hooks )`. Scheduled hooks that are never held. Remove one to allow holding it. Names starting `wp_privacy_` or `recovery_mode_` are protected as well |
@@ -205,7 +206,7 @@ On **Tools > Staging Guard > Password gate** you can put one shared password in 
 
 **Behind a CDN or load balancer.** Every visitor arrives from the proxy's address, so one person's wrong passwords would lock everyone out, and the allowed IP addresses would never match. List the proxy in `AXLE_STAGING_GUARD_TRUSTED_PROXIES` (addresses and CIDR ranges, comma separated) or the `axle_staging_guard_trusted_proxies` filter. When a request comes from a trusted proxy, the visitor is the first address from the right of `X-Forwarded-For` that is not a trusted proxy, so a visitor who sends the header straight to the site cannot choose an address.
 
-**What it covers.** The front end, feeds, posting a comment, the REST API, `admin-ajax.php` (including the `wp_ajax_nopriv_*` actions that answer anonymous visitors) and WooCommerce `?wc-ajax=` requests, which the gate stops before WooCommerce answers them. Add `/wp-admin/admin-ajax.php` to the open paths if a webhook or monitor needs it. `admin-post.php` and `xmlrpc.php` are left alone.
+**What it covers.** The front end, feeds, posting a comment, the REST API, `admin-ajax.php` (including the `wp_ajax_nopriv_*` actions that answer anonymous visitors), `admin-post.php` (including the `admin_post_nopriv_*` actions) and WooCommerce `?wc-ajax=` requests, which the gate stops before WooCommerce answers them. Add `/wp-admin/admin-ajax.php` or `/wp-admin/admin-post.php` to the open paths if a webhook, form or monitor needs it. `xmlrpc.php` is left alone.
 
 **What it cannot cover.** Files in `wp-content/uploads` are served by the web server and never reach WordPress, so anyone with the exact address of an image or file can open it. Protect the folder at the server, for example with HTTP basic authentication for the whole staging site, if that matters.
 
