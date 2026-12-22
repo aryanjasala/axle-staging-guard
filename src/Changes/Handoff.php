@@ -126,7 +126,7 @@ final class Handoff {
 		 *
 		 * @param string[] $names Option names. Default the site and home address.
 		 */
-		return array_values( array_filter( array_map( 'strval', (array) apply_filters( 'axle_staging_guard_changes_script_skip', array( 'siteurl', 'home' ) ) ), 'strlen' ) );
+		return array_values( array_filter( array_map( 'strval', (array) apply_filters( 'axle_staging_guard_changes_script_skip', array( 'siteurl', 'home' ) ) ), static fn( string $name ): bool => '' !== $name ) );
 	}
 
 	/**
