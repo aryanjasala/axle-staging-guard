@@ -153,6 +153,8 @@ final class ChangesCommand {
 			\WP_CLI::error( 'This is the live site. Changes are only tracked on copies.' );
 		}
 
+		$this->use_an_administrator();
+
 		$report = $this->report->compute();
 		if ( ! $report ) {
 			// A WP-CLI request does not run the first-request record on a site nobody has opened yet.
@@ -162,6 +164,37 @@ final class ChangesCommand {
 		}
 
 		return $report;
+	}
+
+	/**
+	 * Gives the report a user when WP-CLI has none.
+	 *
+	 * Edited posts are listed only when the current user may edit them, and WP-CLI
+	 * runs as nobody unless --user is passed. Without a user the content list would
+	 * be empty and the total would differ from the screen.
+	 */
+	private function use_an_administrator(): void {
+		if ( get_current_user_id() > 0 ) {
+			return;
+		}
+
+		$admins = get_users(
+			array(
+				'role'    => 'administrator',
+				'orderby' => 'ID',
+				'order'   => 'ASC',
+				'number'  => 1,
+				'fields'  => 'ID',
+			)
+		);
+
+		if ( ! $admins ) {
+			\WP_CLI::warning( 'No user is set and this site has no administrator, so edited content is not listed. Pass --user=<id>.' );
+			return;
+		}
+
+		wp_set_current_user( (int) $admins[0] );
+		\WP_CLI::warning( sprintf( 'No --user was given, so edited content is listed as administrator #%d.', (int) $admins[0] ) );
 	}
 
 	/**
