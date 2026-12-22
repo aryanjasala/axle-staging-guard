@@ -37,6 +37,7 @@ Axle Staging Guard prevents all of these, on every copy that is not the live sit
 * Adds the environment to every browser tab title, for example "[Staging] Posts", so the right tab is easy to find.
 * Puts a password in front of the copy. Visitors who are not logged in see a small password screen instead of the site. It is off until you turn it on, and the screen is never cached or indexed. Logged-in users, IP addresses and paths you list (a health check, a webhook) skip it, and wrong passwords lock an address out for a while.
 * Makes share links for the gate: one named link per person ("For Priya at the client"), valid for 1 to 30 days, with the time it was last used in the list. Revoke a link and that person is out on their next page view. No account needed.
+* Keeps the copy's own settings across a refresh from live. The gate, its share links, the allowed hosts and the held tasks are saved in a closed file in the uploads folder, and come back on the first request after the database is replaced. A notice on the plugin screen lists what came back, with Undo.
 * Lists every scheduled task (WP-Cron and Action Scheduler) with its owner and next run, and holds the ones you tick on staging, such as a weekly newsletter export, a subscription renewal or a webhook delivery. Tasks that look risky are ticked for you, but nothing is held until you save. A held task is listed with when it was due, never dropped silently, and you can run it once by hand. WordPress's own clean-up and privacy tasks cannot be held.
 * Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed, and each item has an Undo. Only that one setting changes: no plugin is activated or deactivated. After the switch the copy reads the mode back the way the plugin reads it, and says so plainly when a plugin is still live.
 * Catches a staging database on the live site. When a copy's database is pushed to live (a host's "push to live", WP Staging Pro, WP Migrate) or a copy's backup is restored there, the first request on live names what came with it: payment plugins in test mode, WP Mail SMTP sending nothing, "Discourage search engines", the copy's password gate and held tasks. Tools > Staging Guard and Site Health show them, and one click puts the live values back, with Undo.
@@ -89,6 +90,7 @@ Fix the email behaviour per environment, so a database copy cannot change it:
 * `wp axle-staging-guard test-mode list`, `test-mode tick <id>`, `test-mode untick <id>`, `test-mode run` and `test-mode undo <id>` manage the test-mode recipe. On the live site, `test-mode restore-live` puts back the live values of test-mode settings a copy left there.
 * `wp axle-staging-guard hold list`, `hold add <hook>`, `hold remove <hook>`, `hold run <hook>` and `hold log` manage held scheduled tasks.
 * `wp axle-staging-guard changes list`, `changes script` and `changes start-over` list what changed on a copy and print the commands for the live site.
+* `wp axle-staging-guard profile status`, `profile save`, `profile restore`, `profile undo` and `profile forget` manage the copy's own kept settings.
 
 **Try it before you install.** [try.axlewp.com/axle-staging-guard](https://try.axlewp.com/axle-staging-guard) opens a private WordPress in your browser with this plugin and some demo content.
 
@@ -170,6 +172,10 @@ Requests that one Axle plugin makes to its own site (Smoke Test, Runtime Doctor,
 
 Open Tools > Staging Guard > Changes. On its first request a copy notes its settings, plugins, theme and roles, and the tab lists what is different now, plus the pages and Site Editor items edited since. Only a short hash of each setting is kept, never its value, and a name that looks like a key, token or password is listed without its value. "Take them to the live site" is a list of WP-CLI commands for plain settings and plugin switches. Nothing runs from the screen. Content, Site Editor items, secrets and plugin installs are comments for you to carry by hand. A fresh copy of the live site starts the list over by itself.
 
+= I refresh staging from live every week. Do I lose the gate and the share links? =
+
+No. On a copy, every save also writes the copy's own settings (the gate and its password, the share links, the allowed hosts, the held tasks and the email and outgoing call choices) to a file in wp-content/uploads/axle-staging-guard. A refresh replaces the database and leaves the files, so the first request after it merges them back, before the gate runs. The production lock is never part of it: it comes from live. A notice on Tools > Staging Guard lists what was restored, and Undo puts back what it replaced. If the refresh also replaces the uploads folder there is nothing to restore, and the copy starts a new profile. The password and the key that signs share links are encrypted in the file with a key from your site's salts, and the folder is closed to the web.
+
 = Does it hold WooCommerce subscription renewals and webhooks? =
 
 Yes. Renewals, webhook deliveries, AutomateWoo workflows and many mailers run through Action Scheduler, not WP-Cron. Their hooks are listed on Tools > Staging Guard > Scheduled tasks with how many actions are waiting. A held one is left out when Action Scheduler picks its next batch, so its actions stay pending and never start, and the rest of the queue runs as usual. Nothing in Action Scheduler's tables is changed. It needs Action Scheduler 3.4 or later.
@@ -184,7 +190,7 @@ No. A held task stays on the schedule but is never started on that copy, and it 
 
 = Does the gate keep personal data? =
 
-The names you give share links, and who made each link, which a person can have exported or erased from the WordPress privacy tools. A visitor who gets in receives one cookie with a signed token. Wrong passwords are counted against a hash of the address for a few minutes.
+The names you give share links, and who made each link, which a person can have exported or erased from the WordPress privacy tools. A copy also keeps them in its own settings file in the uploads folder, which an erase rewrites. A visitor who gets in receives one cookie with a signed token. Wrong passwords are counted against a hash of the address for a few minutes.
 
 = Does it affect production? =
 
