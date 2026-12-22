@@ -10,6 +10,7 @@ namespace AryanX\Axle\StagingGuard;
 use AryanX\Axle\StagingGuard\Admin\AdminBar;
 use AryanX\Axle\StagingGuard\Admin\ChangesTab;
 use AryanX\Axle\StagingGuard\Admin\LockNotice;
+use AryanX\Axle\StagingGuard\Admin\ProfileNotice;
 use AryanX\Axle\StagingGuard\Admin\SettingsPage;
 use AryanX\Axle\StagingGuard\Changes\Baseline;
 use AryanX\Axle\StagingGuard\Changes\Report;
@@ -18,6 +19,7 @@ use AryanX\Axle\StagingGuard\Cli\Command;
 use AryanX\Axle\StagingGuard\Cli\GateCommand;
 use AryanX\Axle\StagingGuard\Cli\HoldCommand;
 use AryanX\Axle\StagingGuard\Cli\LinkCommand;
+use AryanX\Axle\StagingGuard\Cli\ProfileCommand;
 use AryanX\Axle\StagingGuard\Cli\TestModeCommand;
 use AryanX\Axle\StagingGuard\Cron\Hold;
 use AryanX\Axle\StagingGuard\Cron\Log as CronLog;
@@ -30,6 +32,7 @@ use AryanX\Axle\StagingGuard\Http\Log as HttpLog;
 use AryanX\Axle\StagingGuard\Live\PushCheck;
 use AryanX\Axle\StagingGuard\Mail\Guard;
 use AryanX\Axle\StagingGuard\Mail\Log;
+use AryanX\Axle\StagingGuard\Profile\Profile;
 use AryanX\Axle\StagingGuard\Search\Robots;
 use AryanX\Axle\StagingGuard\TestMode\Recipe;
 
@@ -122,6 +125,13 @@ final class Plugin {
 	private Report $changes;
 
 	/**
+	 * A copy's own settings, kept across a refresh from live.
+	 *
+	 * @var Profile
+	 */
+	private Profile $profile;
+
+	/**
 	 * Runs once when the plugin is activated.
 	 *
 	 * A fresh install starts with outgoing requests set to "log only": nothing
@@ -169,6 +179,7 @@ final class Plugin {
 		$this->push        = new PushCheck( $this->settings, $this->environment, $this->test_mode, $this->hold->tasks() );
 		$this->baseline    = new Baseline( $this->environment );
 		$this->changes     = new Report( $this->baseline, $this->test_mode );
+		$this->profile     = new Profile( $this->settings, $this->environment );
 	}
 
 	/**
@@ -184,6 +195,9 @@ final class Plugin {
 	 * Registers the services.
 	 */
 	private function register(): void {
+		// Before anything reads the settings: a refresh from live took the copy's own back, and the gate below must see them.
+		$this->profile->restore_if_needed();
+
 		$services = array(
 			$this->mail->log(),
 			$this->http->log(),
@@ -194,6 +208,8 @@ final class Plugin {
 			new SettingsPage( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push, new ChangesTab( $this->environment, $this->changes ) ),
 			new SiteHealth( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push ),
 			new LockNotice( $this->environment ),
+			$this->profile,
+			new ProfileNotice( $this->profile ),
 			new Abilities( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->changes ),
 		);
 
@@ -227,6 +243,7 @@ final class Plugin {
 			\WP_CLI::add_command( 'axle-staging-guard gate', new GateCommand( $this->settings, $this->gate ) );
 			\WP_CLI::add_command( 'axle-staging-guard gate link', new LinkCommand( $this->gate ) );
 			\WP_CLI::add_command( 'axle-staging-guard hold', new HoldCommand( $this->settings, $this->hold ) );
+			\WP_CLI::add_command( 'axle-staging-guard profile', new ProfileCommand( $this->profile ) );
 			\WP_CLI::add_command( 'axle-staging-guard changes', new ChangesCommand( $this->environment, $this->changes ) );
 			\WP_CLI::add_command( 'axle-staging-guard test-mode', new TestModeCommand( $this->test_mode, $this->environment, $this->push ) );
 		}
