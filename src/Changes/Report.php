@@ -62,7 +62,7 @@ final class Report {
 	 *
 	 * Content only lists posts the current user may edit, so a title is never shown to someone who cannot open the post.
 	 *
-	 * @return array{since: int, options: array[], plugins: array[], theme: array|null, roles: array[], content: array[]}|array{}
+	 * @return array{since: int, cut: bool, options: array[], plugins: array[], theme: array|null, roles: array[], content: array[]}|array{}
 	 */
 	public function compute(): array {
 		if ( ! $this->baseline->exists() ) {
@@ -70,9 +70,11 @@ final class Report {
 		}
 
 		$record = $this->baseline->get();
+		$scan   = Baseline::scan();
 		$report = array(
 			'since'   => (int) $record['at'],
-			'options' => $this->options( (array) ( $record['options'] ?? array() ) ),
+			'cut'     => $scan['cut'] || ! empty( $record['cut'] ),
+			'options' => $this->options( (array) ( $record['options'] ?? array() ), $scan, ! empty( $record['cut'] ) ),
 			'plugins' => $this->plugins( (array) ( $record['plugins'] ?? array() ), (array) ( $record['active'] ?? array() ) ),
 			'theme'   => $this->theme( (string) ( $record['theme'] ?? '' ) ),
 			'roles'   => $this->roles( (array) ( $record['roles'] ?? array() ) ),
@@ -124,11 +126,16 @@ final class Report {
 	/**
 	 * Option rows that were added, changed or removed.
 	 *
-	 * @param array<string, string> $before Hashes in the record.
+	 * When the scan was cut at the row limit, the names it never read cannot be called removed. When the
+	 * record was cut, names it never read cannot be called added. The report says so with `cut`.
+	 *
+	 * @param array<string, string>                           $before     Hashes in the record.
+	 * @param array{hashes: array<string, string>, cut: bool} $scan       The options now.
+	 * @param bool                                            $record_cut The record was cut at the row limit.
 	 * @return array<int, array{name: string, change: string, secret: bool, guard: bool, value: string|null}>
 	 */
-	private function options( array $before ): array {
-		$after    = Baseline::option_hashes();
+	private function options( array $before, array $scan, bool $record_cut ): array {
+		$after    = $scan['hashes'];
 		$guard    = $this->guard_options();
 		$rows     = array();
 		$patterns = Baseline::ignored_patterns();
@@ -144,6 +151,9 @@ final class Report {
 
 		foreach ( $after as $name => $hash ) {
 			if ( ! isset( $before[ $name ] ) ) {
+				if ( $record_cut ) {
+					continue;
+				}
 				$change = 'added';
 			} elseif ( $before[ $name ] !== $hash ) {
 				$change = 'changed';
@@ -154,7 +164,7 @@ final class Report {
 		}
 
 		foreach ( $before as $name => $hash ) {
-			if ( ! isset( $after[ $name ] ) ) {
+			if ( ! $scan['cut'] && ! isset( $after[ $name ] ) ) {
 				$rows[] = $this->option_row( (string) $name, 'removed', $guard );
 			}
 		}
