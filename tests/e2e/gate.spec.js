@@ -1,5 +1,6 @@
 const { request: playwrightRequest } = require( '@playwright/test' );
 const { test, expect, wp, wpEval, appPasswordClient } = require( './utils' );
+require( './profile-off' );
 const { BASE_URL } = require( './utils/config' );
 
 const PAGE = '/wp-admin/tools.php?page=axle-staging-guard&tab=gate';

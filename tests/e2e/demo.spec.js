@@ -1,5 +1,6 @@
 // Records .github/media/demo.gif for the README. Run on demand: npm run demo
 const { test, expect, wp, wpEval } = require( './utils' );
+require( './profile-off' );
 const { prepareSite, recordDemo } = require( './utils/media' );
 
 test( 'demo: a staging copy blocks, then redirects, its email', async ( { browser } ) => {

@@ -1,4 +1,5 @@
 const { test, expect, wp, wpEval } = require( './utils' );
+require( './profile-off' );
 
 const PAGE = '/wp-admin/tools.php?page=axle-staging-guard';
 const OPTION = 'axle_staging_guard_settings';
@@ -11,12 +12,18 @@ const folder = () => wpEval( "$u = wp_upload_dir( null, false ); echo $u['basedi
 const status = () => JSON.parse( wp( 'axle-staging-guard', 'profile', 'status', '--format=json' ) );
 
 test.describe( 'A copy keeps its own settings across a refresh from live', () => {
+	// The other specs run with profiles off. This one turns them on.
+	test.beforeAll( () => {
+		wp( 'option', 'update', 'axle_e2e_profile', '1' );
+	} );
+
 	test.beforeEach( () => {
 		wp( 'option', 'delete', OPTION );
 		wpEval( `$d = wp_upload_dir( null, false )['basedir'] . '/axle-staging-guard'; foreach ( glob( $d . '/profile-*.php' ) ?: array() as $f ) { unlink( $f ); }` );
 	} );
 
 	test.afterAll( () => {
+		wp( 'option', 'delete', 'axle_e2e_profile' );
 		wp( 'option', 'delete', OPTION );
 		wpEval( `$d = wp_upload_dir( null, false )['basedir'] . '/axle-staging-guard'; foreach ( glob( $d . '/profile-*.php' ) ?: array() as $f ) { unlink( $f ); }` );
 	} );

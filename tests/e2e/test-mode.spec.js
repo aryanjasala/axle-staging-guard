@@ -1,4 +1,5 @@
 const { test, expect, wp, wpEval } = require( './utils' );
+require( './profile-off' );
 
 const PAGE = '/wp-admin/tools.php?page=axle-staging-guard';
 const OPTION = 'axle_staging_guard_settings';
