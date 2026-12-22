@@ -70,6 +70,11 @@ final class Report {
 		}
 
 		$record = $this->baseline->get();
+
+		if ( ! isset( $record['at'] ) ) {
+			return array();
+		}
+
 		$report = array(
 			'since'   => (int) $record['at'],
 			'options' => $this->options( (array) ( $record['options'] ?? array() ) ),
