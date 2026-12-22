@@ -122,6 +122,10 @@ final class ChangesTab implements Service {
 		}
 
 		$total = Report::count( $report );
+
+		if ( ! empty( $report['cut'] ) ) {
+			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'This site has more settings than the scan reads, so the list of settings may be incomplete. Raise the limit with the axle_staging_guard_changes_option_limit filter.', 'axle-staging-guard' ) . '</p></div>';
+		}
 		?>
 		<div class="axle-stats">
 			<div class="axle-stat axle-stat--<?php echo esc_attr( $total ? 'warning' : 'good' ); ?>">

@@ -13,10 +13,11 @@ defined( 'ABSPATH' ) || exit;
  * Writes the changes as WP-CLI commands for the live site. Nothing runs from
  * here: the script is text to read, edit and run by hand.
  *
- * Plain settings become `wp option update` lines. Secrets, option values too
- * large to carry and everything that has no safe command (plugin installs,
- * role capabilities, content, Site Editor items) are comments, so the script
- * says what was left for a person.
+ * Plain settings become `wp option update` lines. Secrets, options the copy's
+ * test mode switched, the copy's address, option values too large to carry and
+ * everything that has no safe command (plugin installs, role capabilities,
+ * content, Site Editor items) are comments, so the script says what was left
+ * for a person.
  */
 final class Handoff {
 
@@ -86,11 +87,25 @@ final class Handoff {
 			return '# Skipped, the name looks like a secret: ' . self::plain( $name );
 		}
 
+		// What the copy's own test mode switched, and the copy's address, are right for the copy and wrong for live.
+		if ( ! empty( $row['guard'] ) ) {
+			return '# Skipped, switched by test mode on this copy: ' . self::plain( $name );
+		}
+
+		if ( in_array( $name, self::copy_only_options(), true ) ) {
+			return '# Skipped, this is the address of the copy: ' . self::plain( $name );
+		}
+
 		if ( 'removed' === $row['change'] ) {
 			return 'wp option delete ' . escapeshellarg( $name );
 		}
 
 		$value = get_option( $name );
+
+		// The report may be older than the value, so look inside it again.
+		if ( Report::has_secret_key( $value ) ) {
+			return '# Skipped, a key inside looks like a secret: ' . self::plain( $name );
+		}
 
 		if ( is_scalar( $value ) ) {
 			return 'wp option update ' . escapeshellarg( $name ) . ' ' . escapeshellarg( (string) $value );
@@ -104,6 +119,20 @@ final class Handoff {
 		}
 
 		return 'wp option update ' . escapeshellarg( $name ) . ' ' . escapeshellarg( $json ) . ' --format=json';
+	}
+
+	/**
+	 * Options that belong to the copy and never go to the live site.
+	 *
+	 * @return string[]
+	 */
+	public static function copy_only_options(): array {
+		/**
+		 * Filters the options the hand-off script never carries to the live site.
+		 *
+		 * @param string[] $names Option names. Default the site and home address.
+		 */
+		return array_values( array_filter( array_map( 'strval', (array) apply_filters( 'axle_staging_guard_changes_script_skip', array( 'siteurl', 'home' ) ) ), static fn( string $name ): bool => '' !== $name ) );
 	}
 
 	/**
