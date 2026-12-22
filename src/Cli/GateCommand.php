@@ -105,6 +105,7 @@ final class GateCommand {
 			'active'       => $this->gate->is_active() ? 'yes' : 'no',
 			'switched_on'  => $this->settings->get( 'gate_enabled' ) ? 'yes' : 'no',
 			'password_set' => $this->gate->has_password() ? 'yes' : 'no',
+			'users'        => 'editors' === $this->settings->get( 'gate_users' ) ? 'editors' : 'all',
 			'allowed_ips'  => implode( ', ', $this->gate->open_ips() ),
 			'open_paths'   => implode( ', ', $this->gate->open_paths() ),
 			'active_links' => (string) count(
