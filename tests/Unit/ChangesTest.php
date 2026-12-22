@@ -173,6 +173,36 @@ final class ChangesTest extends TestCase {
 		$this->assertTrue( $copy->exists() );
 	}
 
+	public function test_the_request_check_reads_the_small_marker_and_never_the_record(): void {
+		$copy = new Baseline( $this->environment( self::COPY ) );
+		$copy->maybe_take();
+
+		$this->assertSame( Environment::hash( self::COPY ), $this->options[ Baseline::MARKER ]['domain'] );
+		$this->assertArrayNotHasKey( 'options', $this->options[ Baseline::MARKER ], 'The marker holds no hashes.' );
+
+		unset( $this->options[ Baseline::OPTION ] );
+		$this->assertTrue( $copy->exists(), 'The check does not read the record.' );
+		$this->assertSame( array(), $this->report( $this->environment( self::COPY ) )->compute(), 'A record deleted by hand gives an empty report.' );
+	}
+
+	public function test_a_record_from_before_the_marker_gets_one(): void {
+		( new Baseline( $this->environment( self::COPY ) ) )->take();
+		unset( $this->options[ Baseline::MARKER ] );
+
+		$this->assertTrue( ( new Baseline( $this->environment( self::COPY ) ) )->exists() );
+		$this->assertSame( Environment::hash( self::COPY ), $this->options[ Baseline::MARKER ]['domain'] );
+	}
+
+	public function test_a_refresh_from_live_that_drops_the_marker_takes_a_new_record(): void {
+		( new Baseline( $this->environment( self::COPY ) ) )->take();
+		unset( $this->options[ Baseline::MARKER ], $this->options[ Baseline::OPTION ] );
+		$copy = new Baseline( $this->environment( self::COPY ) );
+
+		$this->assertFalse( $copy->exists() );
+		$copy->maybe_take();
+		$this->assertTrue( $copy->exists() );
+	}
+
 	public function test_the_record_holds_hashes_only_and_leaves_noise_out(): void {
 		( new Baseline( $this->environment( self::COPY ) ) )->maybe_take();
 		$record = $this->options[ Baseline::OPTION ];
