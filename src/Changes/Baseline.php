@@ -54,6 +54,7 @@ final class Baseline implements Service {
 	 * Takes the record on the first request on a copy, and drops it on the live site.
 	 */
 	public function register(): void {
+		add_action( 'admin_init', array( $this, 'maybe_drop' ) );
 		// Before the test-mode recipe switches a copy on init 1, so its switches show up as changes the guard made.
 		add_action( 'init', array( $this, 'maybe_take' ), 0 );
 	}
@@ -114,6 +115,27 @@ final class Baseline implements Service {
 		if ( ! $this->exists() ) {
 			$this->take();
 		}
+	}
+
+	/**
+	 * Drops the record on the live site, where a staging database that was pushed brings one along.
+	 *
+	 * Reads only the small autoloaded marker, so a normal admin request on live costs no query.
+	 */
+	public function maybe_drop(): void {
+		if ( $this->environment->is_guarded() || false === get_option( self::MARKER, false ) ) {
+			return;
+		}
+
+		$this->drop();
+	}
+
+	/**
+	 * Removes the record and its marker.
+	 */
+	public function drop(): void {
+		delete_option( self::OPTION );
+		delete_option( self::MARKER );
 	}
 
 	/**

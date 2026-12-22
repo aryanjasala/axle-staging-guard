@@ -191,6 +191,8 @@ final class Plugin {
 			$this->gate->links(),
 			// Stamps every copy on its first request, and on the live site catches a copy's database that came back.
 			$this->push,
+			// Notes a copy's settings, plugins and roles on its first request, before the recipe changes anything. On the live site it only drops a record that came with a pushed database.
+			$this->baseline,
 			new SettingsPage( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push, new ChangesTab( $this->environment, $this->changes ) ),
 			new SiteHealth( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->push ),
 			new LockNotice( $this->environment ),
@@ -203,8 +205,6 @@ final class Plugin {
 			$services[] = $this->hold;
 			// Switches the ticked items to test mode on the first request on this copy. Never registered on the live site.
 			$services[] = $this->test_mode;
-			// Notes the copy's settings, plugins and roles on its first request, before the recipe above changes anything. Never registered on the live site.
-			$services[] = $this->baseline;
 			// Registered while guarded only. The gate then checks the switch and the password itself.
 			if ( $this->settings->get( 'gate_enabled' ) || has_filter( 'axle_staging_guard_gate_enabled' ) ) {
 				$services[] = $this->gate;
