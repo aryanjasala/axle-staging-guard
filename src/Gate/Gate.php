@@ -22,8 +22,8 @@ defined( 'ABSPATH' ) || exit;
  * administrator turned it on and set a password. The front end, feeds, comment
  * posting and the REST API are covered. wp-login.php, WP-Cron and robots.txt always stay
  * reachable, and so do the IP addresses and paths the administrator allows.
- * admin-ajax.php is gated for anyone who is not signed in or let through (anonymous
- * wp_ajax_nopriv_* actions, WooCommerce ?wc-ajax=). xmlrpc.php is not a page and is left alone.
+ * admin-ajax.php and admin-post.php are gated for anyone who is not signed in or let through (anonymous
+ * wp_ajax_nopriv_* and admin_post_nopriv_* actions, WooCommerce ?wc-ajax=). xmlrpc.php is not a page and is left alone.
  * Files in wp-content/uploads are served by the web server and never reach WordPress, so the gate cannot cover them.
  */
 final class Gate implements Service {
@@ -675,13 +675,15 @@ final class Gate implements Service {
 	}
 
 	/**
-	 * Gates admin-ajax.php for anyone the gate would stop. Runs first on `admin_init`.
+	 * Gates admin-ajax.php and admin-post.php for anyone the gate would stop. Runs first on `admin_init`.
 	 *
 	 * Signed-in people, share-link and password visitors, allowed IP addresses and
-	 * allowed paths (add /wp-admin/admin-ajax.php to open it) pass.
+	 * allowed paths (add /wp-admin/admin-ajax.php or /wp-admin/admin-post.php to open one) pass.
 	 */
 	public function guard_ajax(): void {
-		if ( ! wp_doing_ajax() || ! $this->is_active() ) {
+		$ajax = wp_doing_ajax();
+
+		if ( ! ( $ajax || $this->is_admin_post() ) || ! $this->is_active() ) {
 			return;
 		}
 
@@ -696,11 +698,22 @@ final class Gate implements Service {
 			array(
 				'path'   => $path,
 				'method' => isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : 'GET',
-				'error'  => 'ajax',
+				'error'  => $ajax ? 'ajax' : 'admin-post',
 			)
 		);
 
 		wp_die( esc_html__( 'This is a staging site. Log in, or use a share link, to see it.', 'axle-staging-guard' ), '', array( 'response' => absint( $this->status() ) ) );
+	}
+
+	/**
+	 * Whether this request runs through admin-post.php, which answers anonymous forms through admin_post_nopriv_*.
+	 *
+	 * @return bool
+	 */
+	private function is_admin_post(): bool {
+		global $pagenow;
+
+		return 'admin-post.php' === $pagenow;
 	}
 
 	/**
