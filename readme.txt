@@ -130,7 +130,7 @@ Add it under Tools > Staging Guard > "Calls to other services" > Allowed hosts, 
 
 = Who sees the password screen, and who skips it? =
 
-Visitors who are not logged in. Logged-in users skip it: every account by default, or with one setting only people who can edit posts, so the customer accounts in a copied shop see the password screen. The IP addresses and ranges you list, and the paths you list, skip it too. The login screen, WP-Cron and robots.txt always stay open. REST API requests need a logged-in user, for example with an application password. The gate covers the front end, feeds, posting a comment, the REST API and admin-ajax.php. It does not cover admin-post.php or xmlrpc.php. It never runs on the live site. An open path never opens a search, a feed or another post asked for in its query string, and `/` alone opens only the home page.
+Visitors who are not logged in. Logged-in users skip it: every account by default, or with one setting only people who can edit posts, so the customer accounts in a copied shop see the password screen. The IP addresses and ranges you list, and the paths you list, skip it too. The login screen, WP-Cron and robots.txt always stay open. REST API requests need a logged-in user, for example with an application password. The gate covers the front end, feeds, posting a comment, the REST API, admin-ajax.php and admin-post.php. It does not cover xmlrpc.php. It never runs on the live site. An open path never opens a search, a feed or another post asked for in its query string, and `/` alone opens only the home page.
 
 = How does a share link work? =
 
@@ -138,11 +138,11 @@ Make one under Tools > Staging Guard > Password gate: type who it is for and pic
 
 = Does the password gate cover images and files in wp-content/uploads? =
 
-No. Files in the uploads folder are served by the web server and never reach WordPress, so the gate cannot ask for a password there. Anyone with the exact address of a file can open it. If that matters, protect the folder at the server, for example with HTTP basic authentication for the whole staging site. Pages, feeds, comment posting, the REST API and admin-ajax.php are covered.
+No. Files in the uploads folder are served by the web server and never reach WordPress, so the gate cannot ask for a password there. Anyone with the exact address of a file can open it. If that matters, protect the folder at the server, for example with HTTP basic authentication for the whole staging site. Pages, feeds, comment posting, the REST API, admin-ajax.php and admin-post.php are covered.
 
-= Does the gate cover WooCommerce and admin-ajax.php? =
+= Does the gate cover WooCommerce, admin-ajax.php and admin-post.php? =
 
-Yes. Since this version, anonymous admin-ajax.php requests are behind the gate on gated copies. A visitor who is not logged in and has no password cookie gets the password screen for `?wc-ajax=` requests and an error from admin-ajax.php, so cart fragments, live search and checkout do not answer anonymous visitors. If a webhook, a monitor or a front-end feature that works for visitors needs it, open the path: Tools > Staging Guard > Password gate > "Skip the gate for paths", one per line, for example `/wp-admin/admin-ajax.php`. Visitors who entered the password or used a share link are let through already.
+Yes. Since this version, anonymous admin-ajax.php requests are behind the gate on gated copies. A visitor who is not logged in and has no password cookie gets the password screen for `?wc-ajax=` requests and an error from admin-ajax.php, so cart fragments, live search and checkout do not answer anonymous visitors. If a webhook, a monitor or a front-end feature that works for visitors needs it, open the path: Tools > Staging Guard > Password gate > "Skip the gate for paths", one per line, for example `/wp-admin/admin-ajax.php` or `/wp-admin/admin-post.php`. Since this version, anonymous admin-post.php forms (contact forms, signups) are gated too. Visitors who entered the password or used a share link are let through already.
 
 = Which plugins can it put in test mode, and what exactly does it change? =
 

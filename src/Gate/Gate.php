@@ -22,8 +22,8 @@ defined( 'ABSPATH' ) || exit;
  * administrator turned it on and set a password. The front end, feeds, comment
  * posting and the REST API are covered. wp-login.php, WP-Cron and robots.txt always stay
  * reachable, and so do the IP addresses and paths the administrator allows.
- * admin-ajax.php is gated for anyone who is not signed in or let through (anonymous
- * wp_ajax_nopriv_* actions, WooCommerce ?wc-ajax=). xmlrpc.php is not a page and is left alone.
+ * admin-ajax.php and admin-post.php are gated for anyone who is not signed in or let through (anonymous
+ * wp_ajax_nopriv_* and admin_post_nopriv_* actions, WooCommerce ?wc-ajax=). xmlrpc.php is not a page and is left alone.
  * Files in wp-content/uploads are served by the web server and never reach WordPress, so the gate cannot cover them.
  */
 final class Gate implements Service {
@@ -34,6 +34,8 @@ final class Gate implements Service {
 	public const FIELD       = 'axle_gate_password';
 
 	private const FAILS = 'axle_sg_gate_fail_';
+
+	private const LOCK = 'axle_sg_gate_lock_';
 
 	/**
 	 * Hook priority that runs before WooCommerce's wc-ajax handler (template_redirect, 0).
@@ -685,13 +687,15 @@ final class Gate implements Service {
 	}
 
 	/**
-	 * Gates admin-ajax.php for anyone the gate would stop. Runs first on `admin_init`.
+	 * Gates admin-ajax.php and admin-post.php for anyone the gate would stop. Runs first on `admin_init`.
 	 *
 	 * Signed-in people, share-link and password visitors, allowed IP addresses and
-	 * allowed paths (add /wp-admin/admin-ajax.php to open it) pass.
+	 * allowed paths (add /wp-admin/admin-ajax.php or /wp-admin/admin-post.php to open one) pass.
 	 */
 	public function guard_ajax(): void {
-		if ( ! wp_doing_ajax() || ! $this->is_active() ) {
+		$ajax = wp_doing_ajax();
+
+		if ( ! ( $ajax || $this->is_admin_post() ) || ! $this->is_active() ) {
 			return;
 		}
 
@@ -706,11 +710,22 @@ final class Gate implements Service {
 			array(
 				'path'   => $path,
 				'method' => isset( $_SERVER['REQUEST_METHOD'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_METHOD'] ) ) : 'GET',
-				'error'  => 'ajax',
+				'error'  => $ajax ? 'ajax' : 'admin-post',
 			)
 		);
 
 		wp_die( esc_html__( 'This is a staging site. Log in, or use a share link, to see it.', 'axle-staging-guard' ), '', array( 'response' => absint( $this->status() ) ) );
+	}
+
+	/**
+	 * Whether this request runs through admin-post.php, which answers anonymous forms through admin_post_nopriv_*.
+	 *
+	 * @return bool
+	 */
+	private function is_admin_post(): bool {
+		global $pagenow;
+
+		return 'admin-post.php' === $pagenow;
 	}
 
 	/**
@@ -730,7 +745,13 @@ final class Gate implements Service {
 			return 'expired';
 		}
 
+		// One try at a time per visitor, so parallel guesses cannot all read the same count.
+		if ( '' !== $ip && ! $this->lock_attempts( $ip ) ) {
+			return 'locked';
+		}
+
 		if ( '' !== $ip && $this->locked_for( $ip ) > 0 ) {
+			$this->unlock_attempts( $ip );
 			return 'locked';
 		}
 
@@ -741,6 +762,8 @@ final class Gate implements Service {
 			if ( '' !== $ip ) {
 				delete_transient( $this->fail_key( $ip ) );
 			}
+
+			$this->unlock_attempts( $ip );
 
 			$expires = time() + $this->session_hours() * HOUR_IN_SECONDS;
 			$this->set_cookie( Access::session_token( $expires, (string) $this->settings->get( 'gate_hash' ), $this->links->secret() ), $expires );
@@ -757,9 +780,66 @@ final class Gate implements Service {
 
 		if ( '' !== $ip ) {
 			$this->record_failure( $ip );
+			$this->unlock_attempts( $ip );
 		}
 
 		return 'password';
+	}
+
+	/**
+	 * Takes the short lock that keeps one visitor's password tries in line.
+	 *
+	 * The row is inserted with INSERT IGNORE, so only one request can hold it. A lock older than a few seconds is a request that died, and is taken over.
+	 *
+	 * @param string $ip The visitor's IP address.
+	 * @return bool False when the lock stayed busy, which counts as a lockout for that try.
+	 */
+	private function lock_attempts( string $ip ): bool {
+		global $wpdb;
+
+		if ( ! is_object( $wpdb ) || ! isset( $wpdb->options ) ) {
+			return true;
+		}
+
+		$name = self::LOCK . substr( $this->fail_key( $ip ), strlen( self::FAILS ) );
+
+		for ( $try = 0; $try < 20; $try++ ) {
+			// A one-row insert on a name that is free, and a read of the one row. No cache can answer for them.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A lock must be taken by the database itself.
+			$taken = (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} ( option_name, option_value, autoload ) VALUES ( %s, %s, 'off' )", $name, (string) time() ) );
+
+			if ( $taken > 0 ) {
+				return true;
+			}
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same lock row, read without the cache.
+			$since = (int) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+
+			if ( $since > 0 && time() - $since > 10 ) {
+				$this->unlock_attempts( $ip );
+				continue;
+			}
+
+			usleep( 50000 );
+		}
+
+		return false;
+	}
+
+	/**
+	 * Lets the next try for this visitor go.
+	 *
+	 * @param string $ip The visitor's IP address.
+	 */
+	private function unlock_attempts( string $ip ): void {
+		global $wpdb;
+
+		if ( ! is_object( $wpdb ) || ! isset( $wpdb->options ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same lock row.
+		$wpdb->delete( $wpdb->options, array( 'option_name' => self::LOCK . substr( $this->fail_key( $ip ), strlen( self::FAILS ) ) ) );
 	}
 
 	/**

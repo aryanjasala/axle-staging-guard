@@ -16,12 +16,13 @@ function axle_staging_guard_uninstall_site(): void {
 	delete_option( 'axle_staging_guard_mail_log' );
 	delete_option( 'axle_staging_guard_test_mode_lock' );
 	delete_option( 'axle_staging_guard_baseline' );
+	delete_option( 'axle_staging_guard_baseline_marker' );
 	delete_transient( 'axle_sg_held_tick' );
 
 	// Counters for wrong gate passwords and the short-lived "Undo" and "test a URL" states.
 	global $wpdb;
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall only: transients with a variable name cannot be listed another way.
-	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like( '_transient_axle_sg_' ) . '%', $wpdb->esc_like( '_transient_timeout_axle_sg_' ) . '%' ) );
+	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like( '_transient_axle_sg_' ) . '%', $wpdb->esc_like( '_transient_timeout_axle_sg_' ) . '%', $wpdb->esc_like( 'axle_sg_gate_lock_' ) . '%' ) );
 
 	do {
 		$axle_staging_guard_entries = get_posts(

@@ -62,7 +62,7 @@ final class Report {
 	 *
 	 * Content only lists posts the current user may edit, so a title is never shown to someone who cannot open the post.
 	 *
-	 * @return array{since: int, options: array[], plugins: array[], theme: array|null, roles: array[], content: array[]}|array{}
+	 * @return array{since: int, cut: bool, options: array[], plugins: array[], theme: array|null, roles: array[], content: array[]}|array{}
 	 */
 	public function compute(): array {
 		if ( ! $this->baseline->exists() ) {
@@ -70,9 +70,16 @@ final class Report {
 		}
 
 		$record = $this->baseline->get();
+
+		if ( ! isset( $record['at'] ) ) {
+			return array();
+		}
+
+		$scan   = Baseline::scan();
 		$report = array(
 			'since'   => (int) $record['at'],
-			'options' => $this->options( (array) ( $record['options'] ?? array() ) ),
+			'cut'     => $scan['cut'] || ! empty( $record['cut'] ),
+			'options' => $this->options( (array) ( $record['options'] ?? array() ), $scan, ! empty( $record['cut'] ) ),
 			'plugins' => $this->plugins( (array) ( $record['plugins'] ?? array() ), (array) ( $record['active'] ?? array() ) ),
 			'theme'   => $this->theme( (string) ( $record['theme'] ?? '' ) ),
 			'roles'   => $this->roles( (array) ( $record['roles'] ?? array() ) ),
@@ -116,19 +123,86 @@ final class Report {
 		$pattern = (string) apply_filters( 'axle_staging_guard_changes_secret_pattern', '/pass(word)?|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|salt|licen[cs]e|credential|auth|_key$|^key_|client_id|webhook/i' );
 
 		// A bad pattern from a filter must not break the screen: fall back to hiding the value.
-		$match = '' === $pattern ? false : @preg_match( $pattern, $name ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A filtered pattern may be invalid, which is treated as a match below.
+		if ( ! self::valid_pattern( $pattern ) ) {
+			return true;
+		}
 
-		return false === $match || 1 === $match;
+		return 1 === preg_match( $pattern, $name );
+	}
+
+	/**
+	 * Whether a filtered pattern compiles. The answer is kept per pattern.
+	 *
+	 * @param string $pattern A regular expression with delimiters.
+	 * @return bool
+	 */
+	private static function valid_pattern( string $pattern ): bool {
+		static $known = array();
+
+		if ( '' === $pattern ) {
+			return false;
+		}
+
+		if ( ! isset( $known[ $pattern ] ) ) {
+			// A bad pattern raises a warning that must not reach the page; the handler swallows it for this one call.
+			set_error_handler( static fn(): bool => true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Swallows the warning of one preg_match() on a filtered pattern.
+			$known[ $pattern ] = false !== preg_match( $pattern, '' );
+			restore_error_handler();
+		}
+
+		return $known[ $pattern ];
+	}
+
+	/**
+	 * Whether a value holds a key that looks like a secret, at any depth.
+	 *
+	 * A settings array is stored under a plain name such as a gateway's
+	 * `_settings` option, so its keys decide whether it may be shown or carried.
+	 *
+	 * @param mixed $value An option value.
+	 * @param int   $depth How deep the walk may still go.
+	 * @return bool
+	 */
+	public static function has_secret_key( $value, int $depth = 8 ): bool {
+		if ( is_object( $value ) ) {
+			$value = get_object_vars( $value );
+		}
+
+		if ( ! is_array( $value ) ) {
+			return false;
+		}
+
+		// Too deep to read is too deep to trust.
+		if ( $depth < 1 ) {
+			return true;
+		}
+
+		foreach ( $value as $key => $item ) {
+			if ( is_string( $key ) && self::looks_secret( $key ) ) {
+				return true;
+			}
+
+			if ( self::has_secret_key( $item, $depth - 1 ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
 	 * Option rows that were added, changed or removed.
 	 *
-	 * @param array<string, string> $before Hashes in the record.
+	 * When the scan was cut at the row limit, the names it never read cannot be called removed. When the
+	 * record was cut, names it never read cannot be called added. The report says so with `cut`.
+	 *
+	 * @param array<string, string>                           $before     Hashes in the record.
+	 * @param array{hashes: array<string, string>, cut: bool} $scan       The options now.
+	 * @param bool                                            $record_cut The record was cut at the row limit.
 	 * @return array<int, array{name: string, change: string, secret: bool, guard: bool, value: string|null}>
 	 */
-	private function options( array $before ): array {
-		$after    = Baseline::option_hashes();
+	private function options( array $before, array $scan, bool $record_cut ): array {
+		$after    = $scan['hashes'];
 		$guard    = $this->guard_options();
 		$rows     = array();
 		$patterns = Baseline::ignored_patterns();
@@ -144,6 +218,9 @@ final class Report {
 
 		foreach ( $after as $name => $hash ) {
 			if ( ! isset( $before[ $name ] ) ) {
+				if ( $record_cut ) {
+					continue;
+				}
 				$change = 'added';
 			} elseif ( $before[ $name ] !== $hash ) {
 				$change = 'changed';
@@ -154,7 +231,7 @@ final class Report {
 		}
 
 		foreach ( $before as $name => $hash ) {
-			if ( ! isset( $after[ $name ] ) ) {
+			if ( ! $scan['cut'] && ! isset( $after[ $name ] ) ) {
 				$rows[] = $this->option_row( (string) $name, 'removed', $guard );
 			}
 		}
@@ -179,13 +256,20 @@ final class Report {
 	 */
 	private function option_row( string $name, string $change, array $guard ): array {
 		$secret = self::looks_secret( $name );
+		$value  = null;
+
+		if ( ! $secret && 'removed' !== $change ) {
+			$stored = get_option( $name );
+			$secret = self::has_secret_key( $stored );
+			$value  = $secret ? null : self::describe( $stored );
+		}
 
 		return array(
 			'name'   => $name,
 			'change' => $change,
 			'secret' => $secret,
 			'guard'  => isset( $guard[ $name ] ),
-			'value'  => $secret || 'removed' === $change ? null : self::describe( get_option( $name ) ),
+			'value'  => $value,
 		);
 	}
 
