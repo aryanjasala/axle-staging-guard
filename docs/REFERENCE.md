@@ -112,6 +112,7 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_changes_content_limit` | filter | `( int $limit )`. Most edited posts listed. Default 100, between 1 and 500 |
 | `axle_staging_guard_changes_report` | filter | `( array $report )`. The finished report: `since`, `options`, `plugins`, `theme`, `roles` and `content` |
 | `axle_staging_guard_changes_script_lines` | filter | `( string[] $lines, array $report )`. The lines of the script for the live site |
+| `axle_staging_guard_changes_script_skip` | filter | `( string[] $names )`. Options the script never carries to the live site, written as comments. Default `siteurl` and `home`, the address of the copy. Options a copy's test mode switched are always skipped |
 | `axle_staging_guard_test_mode_finished` | action | `( string[] $items )`. A copy finished switching its ticked items |
 | `axle_staging_guard_test_mode_undone` | action | `( string $id )`. A person put an item back to what it was |
 | `axle_staging_guard_cron_protected_hooks` | filter | `( string[] $hooks )`. Scheduled hooks that are never held. Remove one to allow holding it. Names starting `wp_privacy_` or `recovery_mode_` are protected as well |
