@@ -504,7 +504,7 @@ final class PushCheck implements Service {
 				$undo['cron_held'] = array_values( (array) $this->settings->get( 'cron_held' ) );
 				$this->settings->update( array( 'cron_held' => array_values( (array) $before['cron_held'] ) ), false );
 			} else {
-				$undo['adapters'][ $id ] = $this->put_adapter_back( (array) $before['adapters'][ $id ]['changes'] );
+				$undo['adapters'][ $id ] = $this->put_adapter_back( (array) $before['adapters'][ $id ]['changes'], $id );
 				$adapter                 = Adapters::get( $id );
 				if ( null !== $adapter && Adapters::is_test( $adapter ) ) {
 					$result['failed'][] = $id;
@@ -549,10 +549,11 @@ final class PushCheck implements Service {
 	 *
 	 * A value someone changed since the push is left alone: only the ones that still read test mode are written.
 	 *
-	 * @param array $changes Noted changes: option, path, had and value.
+	 * @param array  $changes    Noted changes: option, path, had and value.
+	 * @param string $only_where Id of an adapter: write a change only while its value still reads the adapter's test value. Empty writes every change.
 	 * @return array The same changes with the values that were there before, for Undo.
 	 */
-	private function put_adapter_back( array $changes ): array {
+	private function put_adapter_back( array $changes, string $only_where = '' ): array {
 		$undo = array();
 
 		foreach ( $changes as $change ) {
@@ -560,6 +561,10 @@ final class PushCheck implements Service {
 			$path    = (array) $change['path'];
 			$present = false;
 			$now     = Adapters::read( $option, $path, $present );
+
+			if ( '' !== $only_where && ! $this->still_reads_test( $only_where, (string) $change['option'], $path, $present, $now ) ) {
+				continue;
+			}
 
 			$undo[] = array(
 				'option' => (string) $change['option'],
@@ -572,6 +577,29 @@ final class PushCheck implements Service {
 		}
 
 		return $undo;
+	}
+
+	/**
+	 * Whether one value of an adapter still holds the test value the copy wrote.
+	 *
+	 * @param string $id      Adapter id.
+	 * @param string $option  Option name.
+	 * @param array  $path    Path inside the option.
+	 * @param bool   $present Whether the value exists.
+	 * @param mixed  $now     The value now.
+	 * @return bool
+	 */
+	private function still_reads_test( string $id, string $option, array $path, bool $present, $now ): bool {
+		$adapter = Adapters::get( $id );
+
+		foreach ( null === $adapter ? array() : $adapter['changes'] as $change ) {
+			if ( $change['option'] === $option && $change['path'] === $path ) {
+				return $present && Adapters::same( $now, $change['test'] );
+			}
+		}
+
+		// A change the adapter no longer lists is not ours to judge: write it as noted.
+		return true;
 	}
 
 	/**
