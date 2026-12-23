@@ -123,9 +123,34 @@ final class Report {
 		$pattern = (string) apply_filters( 'axle_staging_guard_changes_secret_pattern', '/pass(word)?|secret|token|api[_-]?key|private[_-]?key|access[_-]?key|salt|licen[cs]e|credential|auth|_key$|^key_|client_id|webhook/i' );
 
 		// A bad pattern from a filter must not break the screen: fall back to hiding the value.
-		$match = '' === $pattern ? false : @preg_match( $pattern, $name ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A filtered pattern may be invalid, which is treated as a match below.
+		if ( ! self::valid_pattern( $pattern ) ) {
+			return true;
+		}
 
-		return false === $match || 1 === $match;
+		return 1 === preg_match( $pattern, $name );
+	}
+
+	/**
+	 * Whether a filtered pattern compiles. The answer is kept per pattern.
+	 *
+	 * @param string $pattern A regular expression with delimiters.
+	 * @return bool
+	 */
+	private static function valid_pattern( string $pattern ): bool {
+		static $known = array();
+
+		if ( '' === $pattern ) {
+			return false;
+		}
+
+		if ( ! isset( $known[ $pattern ] ) ) {
+			// A bad pattern raises a warning that must not reach the page; the handler swallows it for this one call.
+			set_error_handler( static fn(): bool => true ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_set_error_handler -- Swallows the warning of one preg_match() on a filtered pattern.
+			$known[ $pattern ] = false !== preg_match( $pattern, '' );
+			restore_error_handler();
+		}
+
+		return $known[ $pattern ];
 	}
 
 	/**
