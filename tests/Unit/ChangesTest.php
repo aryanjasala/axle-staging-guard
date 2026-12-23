@@ -107,18 +107,34 @@ final class ChangesTest extends TestCase {
 			}
 
 			public function prepare( $query, ...$args ) {
-				return $query;
+				if ( 1 === count( $args ) && is_array( $args[0] ) ) {
+					$args = $args[0];
+				}
+				$i = 0;
+
+				return preg_replace_callback(
+					'/%[sdi]/',
+					static function ( $m ) use ( &$i, $args ) {
+						return (string) $args[ $i++ ];
+					},
+					$query
+				);
+			}
+
+			public function esc_like( $text ) {
+				return addcslashes( $text, '_%\\\\' );
 			}
 
 			public function get_results( $query ) {
-				$out = array();
+				$limit = preg_match( '/LIMIT (\\d+)/', $query, $m ) ? (int) $m[1] : PHP_INT_MAX;
+				$out   = array();
 				foreach ( $this->test->rows() as $name => $value ) {
 					$out[] = array(
 						'option_name' => $name,
 						'hash'        => md5( serialize( $value ) ),
 					);
 				}
-				return $out;
+				return array_slice( $out, 0, $limit );
 			}
 		};
 	}
@@ -219,6 +235,31 @@ final class ChangesTest extends TestCase {
 		$this->assertTrue( $rows['payment_api_key']['secret'] );
 		$this->assertNull( $rows['payment_api_key']['value'], 'A secret value is never read into the report.' );
 		$this->assertSame( 'array, 3 items', $rows['big']['value'] );
+	}
+
+	public function test_the_ignore_list_is_applied_in_the_query_so_transients_cannot_fill_the_limit(): void {
+		$likes = Baseline::sql_likes( array( '_transient_*', 'cron', 'widget_*_cache', 'a?b', 'x[y]', '' ) );
+
+		$this->assertSame( array( '\\_transient\\_%', 'cron', 'widget\\_%\\_cache' ), $likes );
+	}
+
+	public function test_a_scan_that_hits_the_row_limit_says_so_and_never_calls_missing_rows_removed(): void {
+		Filters\expectApplied( 'axle_staging_guard_changes_option_limit' )->andReturn( 100 );
+
+		$environment = $this->environment( self::COPY );
+		( new Baseline( $environment ) )->take();
+
+		$this->assertFalse( $this->report( $environment )->compute()['cut'] );
+
+		for ( $i = 0; $i < 120; $i++ ) {
+			$this->rows[ sprintf( 'zz_extra_%03d', $i ) ] = 'x';
+		}
+		$this->sync_options();
+
+		$report = $this->report( $environment )->compute();
+
+		$this->assertTrue( $report['cut'] );
+		$this->assertSame( array(), array_filter( $report['options'], fn( $row ) => 'removed' === $row['change'] ) );
 	}
 
 	public function test_noise_options_never_show_up(): void {
