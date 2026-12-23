@@ -235,7 +235,7 @@ final class Guard implements Service {
 			 * @param array  $decision {
 			 *     @type string $action  allow, log or block.
 			 *     @type string $reason  Why: blocklisted, always_allowed, allowlisted, mode_allow, mode_log, mode_block, no_host,
-			 *                           or test_mode_hold (a payment plugin on its live account is kept off this copy).
+			 *                           live_site (a write to the live site), or test_mode_hold (a payment plugin on its live account is kept off this copy).
 			 *     @type string $host    Host of the request.
 			 *     @type string $path    Path, with secrets masked and no query string.
 			 *     @type string $method  HTTP method.
@@ -250,7 +250,44 @@ final class Guard implements Service {
 			}
 		}
 
+		if ( $decision['guarded'] && $this->is_live_write( $url, $decision['method'] ) ) {
+			$decision['action'] = 'block';
+			$decision['reason'] = 'live_site';
+		}
+
 		return $decision;
+	}
+
+	/**
+	 * Whether a request would change something on the live site.
+	 *
+	 * Any method other than GET, HEAD and OPTIONS, to the live site's address. Only known when the production lock
+	 * or the production hosts are set.
+	 *
+	 * @param string $url    Full URL.
+	 * @param string $method Upper-case HTTP method.
+	 * @return bool
+	 */
+	public function is_live_write( string $url, string $method ): bool {
+		if ( in_array( $method, array( 'GET', 'HEAD', 'OPTIONS' ), true ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether a staging copy may never write to the live site.
+		 *
+		 * On by default. Turn it off only for a copy that is meant to push to the live site, such as a headless deploy hook.
+		 *
+		 * @param bool $block Default true.
+		 */
+		if ( ! (bool) apply_filters( 'axle_staging_guard_http_block_live_writes', true ) ) {
+			return false;
+		}
+
+		$parts = wp_parse_url( $url );
+		$port  = is_array( $parts ) && isset( $parts['port'] ) ? (string) $parts['port'] : '';
+
+		return $this->environment->is_live_host( Rules::host( $url ), $port );
 	}
 
 	/**
@@ -291,6 +328,10 @@ final class Guard implements Service {
 			case 'mode_allow':
 				return __( 'Goes through: outgoing requests are set to allow all.', 'axle-staging-guard' );
 
+			case 'live_site':
+				/* translators: %s: host name. */
+				return sprintf( __( 'Blocked: %s is the live site, and a copy never writes to it.', 'axle-staging-guard' ), $host );
+
 			case 'test_mode_hold':
 				/* translators: %s: host name. */
 				return sprintf( __( 'Blocked: %s is the live API of a payment plugin that is ticked for test mode but still uses its live account here, so it is kept off this copy.', 'axle-staging-guard' ), $host );
@@ -319,7 +360,7 @@ final class Guard implements Service {
 
 		// Most requests on a site in "allow" mode need no more work than this.
 		$policy = $this->policy();
-		if ( 'allow' === $policy['mode'] && ! $policy['blocklist'] && ! has_filter( 'axle_staging_guard_http_decision' ) ) {
+		if ( 'allow' === $policy['mode'] && ! $policy['blocklist'] && ! has_filter( 'axle_staging_guard_http_decision' ) && ! $this->is_live_write( $url, strtoupper( (string) ( $args['method'] ?? 'GET' ) ) ) ) {
 			return $preempt;
 		}
 
@@ -356,18 +397,26 @@ final class Guard implements Service {
 		 */
 		do_action( 'axle_staging_guard_http_blocked', $entry );
 
-		$message = 'test_mode_hold' === $entry['reason']
-			? sprintf(
+		if ( 'live_site' === $entry['reason'] ) {
+			$message = sprintf(
+				/* translators: %s: host name. */
+				__( 'Axle Staging Guard stopped this request to %s: it is the live site, and this copy never sends changes to it. Reading from it is still allowed.', 'axle-staging-guard' ),
+				$entry['host']
+			);
+		} elseif ( 'test_mode_hold' === $entry['reason'] ) {
+			$message = sprintf(
 				/* translators: %s: host name. */
 				__( 'Axle Staging Guard stopped this request to %s: the payment plugin on this copy still uses its live account, so it is kept off the copy. Connect its test or sandbox account on this copy to use it here.', 'axle-staging-guard' ),
 				$entry['host']
-			)
-			: sprintf(
+			);
+		} else {
+			$message = sprintf(
 				/* translators: 1: host name, 2: environment name, e.g. "staging". */
 				__( 'Axle Staging Guard stopped this request to %1$s because this is a %2$s copy of the site. To let it through, add the host to the allowed hosts under Tools > Staging Guard.', 'axle-staging-guard' ),
 				$entry['host'],
 				strtolower( $this->environment->label() )
 			);
+		}
 
 		/**
 		 * Filters the message of the error a blocked request returns.

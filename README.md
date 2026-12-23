@@ -37,6 +37,7 @@ Every agency has a staging story: a copy of the live database goes to staging an
 - **Always deliver to**: addresses and whole domains that still get email, so the team can test real flows
 - Email log of the last 50 stopped emails, with bodies only if you turn that on
 - Outgoing API calls: block everything except allowed hosts, or log only, for requests made through the WordPress HTTP API. A blocked call fails with a clear error, never a fake success
+- A copy never writes to the live site: POST, PUT, PATCH and DELETE to the live site's address are stopped in every mode, and each one is logged as a call to the live site
 - Request list with method, host, path, the plugin that made the call and how often, with secrets and query strings left out, and a **Test a URL** button
 - Search engines: `X-Robots-Tag` header, `noindex, nofollow` meta tag, a blocking robots.txt, no sitemap
 - Test mode on every copy: tick WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe or WP Mail SMTP on the live site. The tick list travels in the database and does nothing there. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed and every item has an Undo. Only that one setting changes: no plugin is activated or deactivated. The copy reads the mode back the way the plugin reads it, PayPal Payments 4 on its live account is held off the copy, and test mode that a push brings back to the live site is named there with a one-click fix

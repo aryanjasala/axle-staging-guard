@@ -29,6 +29,7 @@ Axle Staging Guard prevents all of these, on every copy that is not the live sit
 * Keeps a list of the last 50 stopped emails (recipient, subject and time), so you can see what would have gone out. Turn on "keep message bodies" to check email content as well.
 * Sends a test email from the settings screen, so you can see exactly what happens to email from this copy.
 * Blocks outgoing API calls except to hosts you allow, or just logs them. It covers requests made through the WordPress HTTP API, which is what payment gateways, CRM and marketing plugins, webhook plugins, Slack notifications and license checks use. A blocked call fails with a clear error, never a fake success.
+* Never lets a copy write to the live site. A POST, PUT, PATCH or DELETE to the live site's address is stopped in every mode, even on the allowed list, and logged as a call to the live site. Reads still follow your rules. It needs the production lock or the production hosts to be set.
 * Always lets through what WordPress needs: wordpress.org and its subdomains (updates, translations, the plugin directory), the site's own address and localhost. Add your own hosts, with wildcards like `*.example.com`.
 * Keeps a list of the stopped or logged calls: method, host, path, the plugin that made them and how often. No query strings, bodies or headers, and keys in webhook URLs are masked.
 * "Test a URL" shows what would happen to a request, without sending it.

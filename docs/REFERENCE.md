@@ -48,6 +48,7 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_http_mode` | filter | `( string $mode, string $environment )`. `allow`, `log` or `block`. An unknown value blocks |
 | `axle_staging_guard_http_allowed_hosts` | filter | `( string[] $hosts )`. Hosts that always go through. `*.example.com` covers subdomains |
 | `axle_staging_guard_http_blocked_hosts` | filter | `( string[] $hosts )`. Hosts that are always blocked, even in allow all and log only |
+| `axle_staging_guard_http_block_live_writes` | filter | `( bool $block )`. Whether a copy is stopped from sending POST, PUT, PATCH or DELETE to the live site's address. Default true. Reads are never stopped by it |
 | `axle_staging_guard_http_default_hosts` | filter | `( string[] $hosts )`. The built-in always-allowed hosts: WordPress.org and this site. Removing WordPress.org stops core updates on this copy |
 | `axle_staging_guard_http_decision` | filter | `( array $decision, string $url, array $args )`. The decision for one request: `action` (`allow`, `log`, `block`), `reason`, `host`, `path`, `method`. Never runs on the live site. Do not store `$url`, it may hold a key |
 | `axle_staging_guard_http_error_message` | filter | `( string $message, array $entry )`. The message of the `axle_staging_guard_http_blocked` error |
@@ -328,6 +329,8 @@ On a copy that is not live, requests made through the WordPress HTTP API (`wp_re
 | Block all except allowed hosts | Fails with a `WP_Error` (code `axle_staging_guard_http_blocked`) and is recorded |
 
 A fresh install starts on log only rather than block. Blocking everything on first activation also stops premium plugin updates and license checks, OAuth logins that exchange a token on the server, and oEmbed, which would leave a site that looks broken before anyone chose that. Log only changes nothing, and after a day of normal use the list shows which services the site calls, so the allowlist is written from facts. Site Health keeps recommending a decision while the mode is allow all.
+
+**Never write to the live site.** Before any of that, a request that would change something on the live site is stopped in every mode, even when the host is on the allowlist: any method except GET, HEAD and OPTIONS, to the live site's address. The production lock keeps only a hash, so the host of each request is hashed (with and without `www.`, and with its port) and compared with the lock, and with `AXLE_STAGING_GUARD_PRODUCTION_HOSTS` when that is set. Reads still follow the rules below, so oEmbed and image downloads from the live site work. The request fails with a `WP_Error`, is recorded with the reason `live_site`, and the `axle_staging_guard_http_decision` filter cannot undo it. It needs the lock or the production hosts to be set, and only covers requests through the WordPress HTTP API: code that opens its own cURL handle is not seen. Turn it off with the `axle_staging_guard_http_block_live_writes` filter.
 
 **Order of rules.** For each request: the blocklist first, which wins in every mode and over the allowlist. Then the hosts that are always allowed. Then your allowlist. Then the mode.
 
