@@ -291,7 +291,7 @@ On its first request a copy takes a starting point: a short hash of every option
 - **Roles** added, removed or with other capabilities.
 - **Content and Site Editor**: posts, pages, templates, template parts, navigation and styles edited since the starting point. Only posts the current user can edit are listed.
 
-**Taking it to the live site.** The tab writes the settings and plugin switches as WP-CLI commands (`wp option update`, `wp plugin activate`). Secrets, content, Site Editor items, role capabilities and plugin installs are comments for a person to carry by hand. Nothing is applied from the screen: read the script, then run it on the live site. `wp axle-staging-guard changes script` prints the same text.
+**Taking it to the live site.** The tab writes the settings and plugin switches as WP-CLI commands (`wp option update`, `wp plugin activate`). Secrets, content, Site Editor items, role capabilities and plugin installs are comments for a person to carry by hand. Nothing is applied from the screen: read the script, then run it on the live site. `wp axle-staging-guard changes script` prints the same text. Both commands run as the first administrator and say so when `--user` is not passed, because edited content is listed only for a user who may edit it.
 
 "Start over" clears the list after a confirm step. It changes nothing on the site.
 
