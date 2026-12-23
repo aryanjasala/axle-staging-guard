@@ -28,6 +28,13 @@ final class Baseline implements Service {
 	public const OPTION = 'axle_staging_guard_baseline';
 
 	/**
+	 * A few bytes that say which address the record is for. It autoloads, so the
+	 * check on every request costs nothing, and the large record is read only
+	 * when a person asks for the report.
+	 */
+	public const MARKER = 'axle_staging_guard_baseline_marker';
+
+	/**
 	 * Environment detection.
 	 *
 	 * @var Environment
@@ -72,9 +79,28 @@ final class Baseline implements Service {
 	 * @return bool
 	 */
 	public function exists(): bool {
+		$marker = get_option( self::MARKER, array() );
+		$domain = Environment::hash( $this->environment->domain() );
+
+		if ( is_array( $marker ) && isset( $marker['domain'] ) ) {
+			return $domain === $marker['domain'];
+		}
+
+		// A record from before the marker existed: read it once and write the marker for it.
 		$record = $this->get();
 
-		return isset( $record['domain'] ) && Environment::hash( $this->environment->domain() ) === $record['domain'];
+		if ( isset( $record['domain'] ) ) {
+			update_option(
+				self::MARKER,
+				array(
+					'domain' => $record['domain'],
+					'at'     => (int) $record['at'],
+				),
+				true
+			);
+		}
+
+		return isset( $record['domain'] ) && $domain === $record['domain'];
 	}
 
 	/**
@@ -109,6 +135,14 @@ final class Baseline implements Service {
 		);
 
 		update_option( self::OPTION, $record, false );
+		update_option(
+			self::MARKER,
+			array(
+				'domain' => $record['domain'],
+				'at'     => $record['at'],
+			),
+			true
+		);
 
 		/**
 		 * Fires after the record of a copy's starting point was taken.
