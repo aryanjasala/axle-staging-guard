@@ -142,7 +142,14 @@ final class Plugin {
 	 */
 	public static function activate(): void {
 		if ( false === get_option( Settings::OPTION ) ) {
-			( new Settings() )->update( array( 'http_mode' => 'log' ) );
+			$settings = new Settings();
+			$settings->update(
+				array(
+					'http_mode'    => 'log',
+					// First set up at this address, so there are no earlier settings to miss.
+					'copy_profile' => array( 'fresh' => Environment::hash( ( new Environment( $settings ) )->domain() ) ),
+				)
+			);
 		}
 	}
 

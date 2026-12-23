@@ -44,6 +44,10 @@ final class MemoryStore extends Store {
 	public function exists( string $domain_hash ): bool {
 		return isset( $this->files[ $domain_hash ] );
 	}
+
+	public function has_files(): bool {
+		return (bool) $this->files;
+	}
 }
 
 final class ProfileTest extends TestCase {
@@ -255,7 +259,7 @@ final class ProfileTest extends TestCase {
 		$profile->forget();
 
 		$this->assertFalse( $this->store->exists( Environment::hash( self::COPY ) ) );
-		$this->assertSame( array(), $settings->get( 'copy_profile' ) );
+		$this->assertSame( array( 'forgotten' => true ), $settings->get( 'copy_profile' ) );
 	}
 
 	public function test_a_copy_moved_to_another_address_starts_its_own_profile(): void {
@@ -265,5 +269,63 @@ final class ProfileTest extends TestCase {
 		$this->assertFalse( $profile->restore_if_needed() );
 		$this->assertTrue( $this->store->exists( Environment::hash( 'staging2.example.test' ) ) );
 		$this->assertCount( 2, $this->store->files );
+	}
+
+	public function test_a_refresh_that_took_the_uploads_folder_too_is_said_until_hidden(): void {
+		$this->configure_the_copy();
+		$this->store->files = array();
+		$this->database_from_live();
+		list( $profile ) = $this->site( self::COPY );
+
+		$this->assertFalse( $profile->restore_if_needed() );
+		$this->assertSame( 'none', $profile->status()['missing'] );
+		$this->assertFalse( $profile->restore_if_needed() );
+		$this->assertSame( 'none', $profile->status()['missing'] );
+
+		$profile->dismiss_missing();
+		$this->assertSame( '', $profile->status()['missing'] );
+	}
+
+	public function test_a_file_this_site_cannot_find_is_said_apart_from_no_file(): void {
+		$this->configure_the_copy();
+		$this->database_from_live();
+		list( $profile ) = $this->site( 'renamed.example.test' );
+
+		$profile->restore_if_needed();
+
+		$this->assertSame( 'other', $profile->status()['missing'] );
+	}
+
+	public function test_nothing_is_said_after_a_restore_or_after_forgetting_the_profile(): void {
+		$this->configure_the_copy();
+		$this->database_from_live();
+		list( $profile ) = $this->site( self::COPY );
+
+		$profile->restore_if_needed();
+		$this->assertSame( '', $profile->status()['missing'] );
+
+		$profile->forget();
+		$profile->restore_if_needed();
+		$this->assertSame( '', $profile->status()['missing'] );
+	}
+
+	public function test_a_plugin_first_set_up_on_the_copy_has_nothing_to_miss(): void {
+		$this->database_from_live();
+		list( $profile, $settings ) = $this->site( self::COPY );
+		$settings->update( array( 'copy_profile' => array( 'fresh' => Environment::hash( self::COPY ) ) ) );
+
+		$profile->restore_if_needed();
+
+		$this->assertSame( '', $profile->status()['missing'] );
+	}
+
+	public function test_a_mark_set_on_the_live_site_does_not_silence_its_copy(): void {
+		$this->database_from_live();
+		list( $profile, $settings ) = $this->site( self::COPY );
+		$settings->update( array( 'copy_profile' => array( 'fresh' => Environment::hash( 'example.test' ) ) ) );
+
+		$profile->restore_if_needed();
+
+		$this->assertSame( 'none', $profile->status()['missing'] );
 	}
 }

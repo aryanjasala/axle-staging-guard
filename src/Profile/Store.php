@@ -117,6 +117,15 @@ class Store {
 	}
 
 	/**
+	 * Whether the folder holds any profile, for any address or keys.
+	 *
+	 * @return bool
+	 */
+	public function has_files(): bool {
+		return (bool) glob( $this->folder() . '/profile-*.php' );
+	}
+
+	/**
 	 * Writes the rules that keep the folder closed to the web, and an empty index.php.
 	 *
 	 * @param string $folder Folder.

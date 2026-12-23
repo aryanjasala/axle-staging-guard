@@ -21,7 +21,8 @@ defined( 'ABSPATH' ) || exit;
  * uploads folder (see Store), which a database refresh does not touch. A copy
  * whose settings carry no marker for this domain has just come from live, so the
  * file is merged back on the first request, before the gate decides anything.
- * What it replaced is kept for Undo. Live-only values such as the production lock
+ * What it replaced is kept for Undo. When there is no file to merge, because the uploads folder was replaced
+ * too or the file does not open on this site, the screen says so. Live-only values such as the production lock
  * are never in the file and never restored.
  *
  * The gate's password hash and signing secret are sealed in the file with a key
@@ -173,9 +174,14 @@ final class Profile implements Service {
 		$stored = $this->store->read( $this->domain_hash() );
 
 		if ( null === $stored ) {
-			// A new copy, or one whose uploads folder went too: start the profile from what is here.
+			// A new copy, or one whose saved settings are gone: start the profile from what is here, and say so.
+			// Nothing outlives both the database and the uploads folder, so only a plugin first set up here is known to miss nothing.
+			$marker  = (array) $this->settings->get( 'copy_profile' );
+			$fresh   = isset( $marker['fresh'] ) && hash_equals( (string) $marker['fresh'], $this->domain_hash() );
+			$missing = $fresh || ! empty( $marker['forgotten'] ) ? '' : ( $this->store->has_files() ? 'other' : 'none' );
+
 			$this->busy = true;
-			$this->mark();
+			$this->mark( array(), $missing );
 			$this->save();
 			$this->busy = false;
 
@@ -260,6 +266,18 @@ final class Profile implements Service {
 	}
 
 	/**
+	 * Hides the message that there was nothing to restore.
+	 */
+	public function dismiss_missing(): void {
+		$marker = (array) $this->settings->get( 'copy_profile' );
+		unset( $marker['missing'] );
+
+		$this->busy = true;
+		$this->settings->update( array( 'copy_profile' => $marker ), false );
+		$this->busy = false;
+	}
+
+	/**
 	 * Writes the profile now, when the kept settings changed.
 	 *
 	 * @return bool Whether the file is up to date.
@@ -301,7 +319,7 @@ final class Profile implements Service {
 		$this->busy = true;
 		$this->settings->update(
 			array(
-				'copy_profile' => array(),
+				'copy_profile' => array( 'forgotten' => true ),
 				'profile_undo' => array(),
 			),
 			false
@@ -312,7 +330,7 @@ final class Profile implements Service {
 	/**
 	 * What the profile holds, for the screen and WP-CLI.
 	 *
-	 * @return array{on: bool, file: bool, at: int, restored: string[], undo: bool}
+	 * @return array{on: bool, file: bool, at: int, restored: string[], undo: bool, missing: string}
 	 */
 	public function status(): array {
 		$marker = (array) $this->settings->get( 'copy_profile' );
@@ -325,6 +343,7 @@ final class Profile implements Service {
 			'at'       => (int) ( $stored['at'] ?? 0 ),
 			'restored' => isset( $undo['values'] ) && is_array( $undo['values'] ) ? array_map( 'strval', array_keys( $undo['values'] ) ) : array(),
 			'undo'     => ! empty( $undo['values'] ) && ! empty( $marker ),
+			'missing'  => $this->is_on() && $this->is_marked() ? (string) ( $marker['missing'] ?? '' ) : '',
 		);
 	}
 
@@ -379,15 +398,20 @@ final class Profile implements Service {
 	/**
 	 * Records that this database holds this copy's profile, and what a restore replaced.
 	 *
-	 * @param array $undo What the restored settings were before.
+	 * @param array  $undo    What the restored settings were before.
+	 * @param string $missing Why there was nothing to restore: none, other or empty.
 	 */
-	private function mark( array $undo = array() ): void {
+	private function mark( array $undo = array(), string $missing = '' ): void {
 		$changes = array(
 			'copy_profile' => array(
 				'domain' => $this->domain_hash(),
 				'at'     => time(),
 			),
 		);
+
+		if ( '' !== $missing ) {
+			$changes['copy_profile']['missing'] = $missing;
+		}
 
 		if ( $undo ) {
 			$changes['profile_undo'] = array(

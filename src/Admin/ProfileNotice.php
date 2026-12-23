@@ -60,6 +60,11 @@ final class ProfileNotice implements Service {
 		}
 
 		$status = $this->profile->status();
+		if ( '' !== $status['missing'] ) {
+			$this->render_missing( $status['missing'] );
+			return;
+		}
+
 		if ( ! $status['undo'] ) {
 			return;
 		}
@@ -94,7 +99,27 @@ final class ProfileNotice implements Service {
 	}
 
 	/**
-	 * Undoes the restore or keeps it.
+	 * Says that this database has no saved settings to go with it.
+	 *
+	 * @param string $why none: no saved file. other: a file that is not for this address and these keys.
+	 */
+	private function render_missing( string $why ): void {
+		$text = 'other' === $why
+			? __( 'The uploads folder holds saved settings, but none that this site can open. They were made for another address or with other security keys, or the file is damaged.', 'axle-staging-guard' )
+			: __( 'The uploads folder holds no saved settings for this copy. If you just refreshed this copy from the live site, the refresh replaced the uploads folder too.', 'axle-staging-guard' );
+
+		printf(
+			'<div class="notice notice-info axle-sg-notice axle-sg-profile-missing" role="status"><p><strong>%1$s</strong> %2$s %3$s</p><p><a class="button" href="%4$s">%5$s</a></p></div>',
+			esc_html__( 'Nothing to restore.', 'axle-staging-guard' ),
+			esc_html( $text ),
+			esc_html__( 'If this copy had its own password gate, share links, allowed hosts or held tasks, set them again. A new copy has nothing to do here.', 'axle-staging-guard' ),
+			esc_url( $this->link( 'dismiss' ) ),
+			esc_html__( 'Hide this', 'axle-staging-guard' )
+		);
+	}
+
+	/**
+	 * Undoes the restore, keeps it, or hides the message that there was nothing to restore.
 	 */
 	public function handle(): void {
 		check_admin_referer( self::ACTION );
@@ -112,6 +137,8 @@ final class ProfileNotice implements Service {
 			} else {
 				$args['axle_sg_error'] = 'nothing_to_undo';
 			}
+		} elseif ( 'dismiss' === $what ) {
+			$this->profile->dismiss_missing();
 		} else {
 			$this->profile->keep();
 		}
@@ -123,7 +150,7 @@ final class ProfileNotice implements Service {
 	/**
 	 * A link with its nonce.
 	 *
-	 * @param string $what undo or keep.
+	 * @param string $what undo, keep or dismiss.
 	 * @return string
 	 */
 	private function link( string $what ): string {

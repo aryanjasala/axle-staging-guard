@@ -58,6 +58,23 @@ test.describe( 'A copy keeps its own settings across a refresh from live', () =>
 		expect( JSON.parse( wp( 'axle-staging-guard', 'gate', 'status', '--format=json' ) ).switched_on ).toBe( 'no' );
 	} );
 
+	test( 'a refresh that took the uploads folder too is said on the screen', async ( { page } ) => {
+		fromLive();
+		wp( 'axle-staging-guard', 'gate', 'on', '--password=open sesame 2026' );
+
+		// The database and the uploads folder both come from live.
+		wpEval( `foreach ( glob( '${ folder() }/profile-*.php' ) ?: array() as $f ) { unlink( $f ); }` );
+		fromLive();
+
+		await page.goto( PAGE );
+		const notice = page.locator( '.axle-sg-profile-missing' );
+		await expect( notice ).toContainText( 'Nothing to restore.' );
+		expect( status().missing ).toBe( 'none' );
+
+		await notice.getByRole( 'link', { name: 'Hide this' } ).click();
+		await expect( page.locator( '.axle-sg-profile-missing' ) ).toHaveCount( 0 );
+	} );
+
 	test( 'the live site keeps no profile', () => {
 		wpEval( `update_option( '${ OPTION }', array(), true );` );
 		wp( 'axle-staging-guard', 'gate', 'status' );

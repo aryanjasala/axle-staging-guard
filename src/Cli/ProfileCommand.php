@@ -54,6 +54,7 @@ final class ProfileCommand {
 			'saved_at' => $status['at'] ? gmdate( 'Y-m-d H:i:s', $status['at'] ) : '',
 			'restored' => implode( ', ', $status['restored'] ),
 			'undo'     => $status['undo'] ? 'yes' : 'no',
+			'missing'  => $status['missing'],
 		);
 
 		if ( 'json' === ( $assoc_args['format'] ?? 'table' ) ) {
