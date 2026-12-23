@@ -4,7 +4,7 @@ Tags: staging, disable emails, email, noindex, environment
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.5.0
+Stable tag: 2.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,11 @@ Code that does not go through the WordPress HTTP API: a PHP SDK that opens its o
 6. The Logs tab: stopped email, the tools and stopped outgoing calls.
 
 == Changelog ==
+
+= 2.6.0 =
+* New: say when a refresh left no settings to restore
+* Fix: keep the subject of a stopped email as it was sent
+* Fix: fail test-mode run when an item is still live
 
 = 2.5.0 =
 * New: keep a copy's own settings when you pull live again
