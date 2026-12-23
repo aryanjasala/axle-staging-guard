@@ -4,7 +4,7 @@ Tags: staging, disable emails, email, noindex, environment
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.4.0
+Stable tag: 2.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -219,6 +219,21 @@ Code that does not go through the WordPress HTTP API: a PHP SDK that opens its o
 6. The Logs tab: stopped email, the tools and stopped outgoing calls.
 
 == Changelog ==
+
+= 2.5.0 =
+* New: keep a copy's own settings when you pull live again
+* New: never let a copy write to the live site
+* New: let the gate skip only people who can edit posts
+* Fix: stop parallel guesses getting past the password lockout
+* Fix: put live back without overwriting values set since the push
+* Fix: stop silencing errors on the secret pattern check
+* Fix: drop a pushed copy's record on the live site
+* Fix: list edited content from WP-CLI when no user is set
+* Fix: put admin-post.php behind the password gate
+* Fix: stop reading the whole baseline on every copy request
+* Fix: do not lose settings changes behind transients
+* Fix: keep test-mode switches out of the live hand-off script
+* Fix: hide array options that hold a secret key
 
 = 2.4.0 =
 * New: list what changed on a copy since it came from live
