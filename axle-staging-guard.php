@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Axle Staging Guard
  * Plugin URI:        https://axlewp.com/plugins/axle-staging-guard/
- * Description:       Keeps staging and local copies of a site from emailing real people or getting indexed by search engines, and colours the admin bar so nobody mistakes them for the live site.
+ * Description:       Copied your live site to staging? Stop it emailing customers and showing in Google, and block live API calls when you choose.
  * Version:           2.6.0
  * Requires at least: 6.6
  * Requires PHP:      7.4
