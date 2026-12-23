@@ -132,12 +132,19 @@ final class TestModeCommand {
 
 		$done = $this->recipe->apply_pending();
 
+		$failed = array();
 		foreach ( $this->recipe->applied() as $id => $item ) {
 			if ( 'held' === ( $item['state'] ?? '' ) ) {
 				\WP_CLI::log( $id . ': off on this copy. Its live account is connected, so its gateways are off the checkout and its live API is blocked.' );
 			} elseif ( 'failed' === ( $item['state'] ?? '' ) ) {
+				$failed[] = $id;
 				\WP_CLI::warning( $id . ': not in test mode. The plugin itself still reads live settings. Undo puts back what was written.' );
 			}
+		}
+
+		// error() exits with 1, so a deploy script does not carry on while a plugin still reads live settings.
+		if ( $failed ) {
+			\WP_CLI::error( ( $done ? 'Switched to test mode: ' . implode( ', ', $done ) . '. ' : '' ) . 'Not in test mode: ' . implode( ', ', $failed ) . '.' );
 		}
 
 		\WP_CLI::success( $done ? 'Switched to test mode: ' . implode( ', ', $done ) . '.' : 'Nothing to switch. Every ticked item is done, held or already in test mode.' );
