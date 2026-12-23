@@ -36,6 +36,7 @@ final class Log implements Service {
 	private const META_DELIVERED = '_axle_staging_guard_delivered';
 	private const META_ACTION    = '_axle_staging_guard_action';
 	private const META_BODY      = '_axle_staging_guard_body';
+	private const META_SUBJECT   = '_axle_staging_guard_subject';
 
 	private const SHOWN       = 50;
 	private const MAX_ENTRIES = 1000;
@@ -162,6 +163,8 @@ final class Log implements Service {
 					self::META_DELIVERED => wp_slash( (string) ( $entry['delivered'] ?? '' ) ),
 					self::META_ACTION    => (string) ( $entry['action'] ?? 'blocked' ),
 					self::META_BODY      => wp_slash( $body ),
+					// Kept apart from the title: with nobody signed in, WordPress filters titles as HTML.
+					self::META_SUBJECT   => wp_slash( substr( (string) ( $entry['subject'] ?? '' ), 0, 200 ) ),
 				),
 			),
 			true
@@ -436,11 +439,14 @@ final class Log implements Service {
 	 * @return array{id: int, time: int, to: string, subject: string, action: string, delivered: string, body: string}
 	 */
 	private function entry( \WP_Post $post ): array {
+		$subject = (string) get_post_meta( $post->ID, self::META_SUBJECT, true );
+
 		return array(
 			'id'        => (int) $post->ID,
 			'time'      => (int) strtotime( $post->post_date_gmt . ' UTC' ),
 			'to'        => (string) get_post_meta( $post->ID, self::META_TO, true ),
-			'subject'   => $post->post_title,
+			// Entries logged before the subject had its own field only have the title.
+			'subject'   => '' !== $subject ? $subject : $post->post_title,
 			'action'    => (string) get_post_meta( $post->ID, self::META_ACTION, true ),
 			'delivered' => (string) get_post_meta( $post->ID, self::META_DELIVERED, true ),
 			'body'      => (string) get_post_meta( $post->ID, self::META_BODY, true ),
