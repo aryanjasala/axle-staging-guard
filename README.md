@@ -16,7 +16,7 @@
   <a href="https://github.com/aryanjasala/axle-staging-guard/actions/workflows/plugin-check.yml"><img src="https://github.com/aryanjasala/axle-staging-guard/actions/workflows/plugin-check.yml/badge.svg" alt="Plugin Check"></a>
 </p>
 
-<p align="center">Stop staging copies from emailing real customers or showing up in Google, and color the admin bar so nobody edits the wrong copy.</p>
+<p align="center">Copied your live site to staging? Stop it emailing customers and showing in Google, and block live API calls when you choose.</p>
 
 <p align="center">
   <img src=".github/media/demo.gif" alt="A staging copy with the orange admin bar blocking a test email, then sending email to one test inbox instead" width="880">
@@ -24,7 +24,7 @@
 
 ---
 
-Every agency has a staging story: a copy of the live database goes to staging and emails every customer, Google indexes it, or someone spends an hour editing it thinking it was live. Axle Staging Guard prevents all three on every copy that is not production, and does nothing on the live site. It can also stop the copy from calling payment gateways, CRMs and webhooks with live keys, put a password in front of the copy so only the people you choose can see it, and hold the scheduled tasks that would reach the real world, such as a weekly newsletter export.
+Every agency has a staging story: a copy of the live database goes to staging and emails every customer, Google indexes it, or someone spends an hour editing it thinking it was live. Axle Staging Guard guards against all three on every copy that is not production, and blocks, hides and holds nothing on the live site. It can also stop the copy from calling payment gateways, CRMs and webhooks with live keys, put a password in front of the copy so only the people you choose can see it, and hold the scheduled tasks that would reach the real world, such as a weekly newsletter export.
 
 > [!NOTE]
 > Free and open source under the GPL. No pro version, no upsells, no ads in wp-admin, no tracking. And it stays that way.
@@ -36,7 +36,7 @@ Every agency has a staging story: a copy of the live database goes to staging an
 - Email: blocked, or sent to one test address with the real recipients in the subject. Cc and Bcc stripped
 - **Always deliver to**: addresses and whole domains that still get email, so the team can test real flows
 - Email log of the last 50 stopped emails, with bodies only if you turn that on
-- Outgoing API calls: block everything except allowed hosts, or log only, for requests made through the WordPress HTTP API. A blocked call fails with a clear error, never a fake success
+- Outgoing API calls: block everything except allowed hosts, or log only, for requests made through the WordPress HTTP API. A blocked call fails with a clear error, never a fake success. A new install starts by logging only
 - A copy never writes to the live site: POST, PUT, PATCH and DELETE to the live site's address are stopped in every mode, and each one is logged as a call to the live site
 - Request list with method, host, path, the plugin that made the call and how often, with secrets and query strings left out, and a **Test a URL** button
 - Search engines: `X-Robots-Tag` header, `noindex, nofollow` meta tag, a blocking robots.txt, no sitemap
