@@ -308,4 +308,24 @@ final class ProfileTest extends TestCase {
 		$profile->restore_if_needed();
 		$this->assertSame( '', $profile->status()['missing'] );
 	}
+
+	public function test_a_plugin_first_set_up_on_the_copy_has_nothing_to_miss(): void {
+		$this->database_from_live();
+		list( $profile, $settings ) = $this->site( self::COPY );
+		$settings->update( array( 'copy_profile' => array( 'fresh' => Environment::hash( self::COPY ) ) ) );
+
+		$profile->restore_if_needed();
+
+		$this->assertSame( '', $profile->status()['missing'] );
+	}
+
+	public function test_a_mark_set_on_the_live_site_does_not_silence_its_copy(): void {
+		$this->database_from_live();
+		list( $profile, $settings ) = $this->site( self::COPY );
+		$settings->update( array( 'copy_profile' => array( 'fresh' => Environment::hash( 'example.test' ) ) ) );
+
+		$profile->restore_if_needed();
+
+		$this->assertSame( 'none', $profile->status()['missing'] );
+	}
 }

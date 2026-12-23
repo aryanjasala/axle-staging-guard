@@ -27,10 +27,13 @@ final class HttpModeDefaultsTest extends TestCase {
 	}
 
 	public function test_a_fresh_activation_starts_on_log_only(): void {
+		\Brain\Monkey\Functions\when( 'home_url' )->justReturn( 'https://staging.example.test' );
+		\Brain\Monkey\Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
 		Plugin::activate();
 
 		$this->assertSame( 'log', $this->options[ Settings::OPTION ]['http_mode'] );
 		$this->assertSame( 'block', $this->options[ Settings::OPTION ]['mail_mode'], 'Email keeps its own default.' );
+		$this->assertNotEmpty( $this->options[ Settings::OPTION ]['copy_profile']['fresh'] );
 	}
 
 	public function test_reactivating_never_changes_a_site_that_already_has_settings(): void {

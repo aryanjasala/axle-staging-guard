@@ -175,9 +175,10 @@ final class Profile implements Service {
 
 		if ( null === $stored ) {
 			// A new copy, or one whose saved settings are gone: start the profile from what is here, and say so.
-			// Nothing outlives both the database and the uploads folder, so the two cannot be told apart.
+			// Nothing outlives both the database and the uploads folder, so only a plugin first set up here is known to miss nothing.
 			$marker  = (array) $this->settings->get( 'copy_profile' );
-			$missing = empty( $marker['forgotten'] ) ? ( $this->store->has_files() ? 'other' : 'none' ) : '';
+			$fresh   = isset( $marker['fresh'] ) && hash_equals( (string) $marker['fresh'], $this->domain_hash() );
+			$missing = $fresh || ! empty( $marker['forgotten'] ) ? '' : ( $this->store->has_files() ? 'other' : 'none' );
 
 			$this->busy = true;
 			$this->mark( array(), $missing );

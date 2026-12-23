@@ -109,7 +109,7 @@ final class ProfileNotice implements Service {
 			: __( 'The uploads folder holds no saved settings for this copy. If you just refreshed this copy from the live site, the refresh replaced the uploads folder too.', 'axle-staging-guard' );
 
 		printf(
-			'<div class="notice notice-warning axle-sg-notice axle-sg-profile-missing" role="status"><p><strong>%1$s</strong> %2$s %3$s</p><p><a class="button" href="%4$s">%5$s</a></p></div>',
+			'<div class="notice notice-info axle-sg-notice axle-sg-profile-missing" role="status"><p><strong>%1$s</strong> %2$s %3$s</p><p><a class="button" href="%4$s">%5$s</a></p></div>',
 			esc_html__( 'Nothing to restore.', 'axle-staging-guard' ),
 			esc_html( $text ),
 			esc_html__( 'If this copy had its own password gate, share links, allowed hosts or held tasks, set them again. A new copy has nothing to do here.', 'axle-staging-guard' ),
