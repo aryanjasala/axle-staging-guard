@@ -1,6 +1,6 @@
 === Axle Staging Guard ===
 Contributors: aryanjasala
-Tags: staging, disable emails, email, noindex, environment
+Tags: staging, disable emails, email, noindex, password protect
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
@@ -8,7 +8,7 @@ Stable tag: 2.6.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Stop staging sites from emailing customers, calling live APIs and showing in Google. Add a password gate and hold risky scheduled tasks.
+Copied your live site to staging? Stop it emailing customers and showing in Google, and block live API calls when you choose.
 
 == Description ==
 
@@ -20,7 +20,7 @@ A copy of the live database goes to staging, and then:
 
 The copy also keeps talking to your payment gateway, CRM, Mailchimp list or Zapier webhooks with the live keys it inherited. And someone can find staging.example.com in a certificate log, with the unfinished site open to anyone who has the address.
 
-Axle Staging Guard prevents all of these, on every copy that is not the live site.
+Axle Staging Guard guards against all of these, on every copy that is not the live site.
 
 **On staging, development and local copies it:**
 
@@ -28,7 +28,7 @@ Axle Staging Guard prevents all of these, on every copy that is not the live sit
 * Lets your own team keep receiving email: list addresses or whole domains (@youragency.com) under "Always deliver to".
 * Keeps a list of the last 50 stopped emails (recipient, subject and time), so you can see what would have gone out. Turn on "keep message bodies" to check email content as well.
 * Sends a test email from the settings screen, so you can see exactly what happens to email from this copy.
-* Blocks outgoing API calls except to hosts you allow, or just logs them. It covers requests made through the WordPress HTTP API, which is what payment gateways, CRM and marketing plugins, webhook plugins, Slack notifications and license checks use. A blocked call fails with a clear error, never a fake success.
+* Blocks outgoing API calls except to hosts you allow, or just logs them. It covers requests made through the WordPress HTTP API, which is what payment gateways, CRM and marketing plugins, webhook plugins, Slack notifications and license checks use. A blocked call fails with a clear error, never a fake success. A new install starts by logging calls only, until you choose blocking.
 * Never lets a copy write to the live site. A POST, PUT, PATCH or DELETE to the live site's address is stopped in every mode, even on the allowed list, and logged as a call to the live site. Reads still follow your rules. It needs the production lock or the production hosts to be set.
 * Always lets through what WordPress needs: wordpress.org and its subdomains (updates, translations, the plugin directory), the site's own address and localhost. Add your own hosts, with wildcards like `*.example.com`.
 * Keeps a list of the stopped or logged calls: method, host, path, the plugin that made them and how often. No query strings, bodies or headers, and keys in webhook URLs are masked.
@@ -46,7 +46,7 @@ Axle Staging Guard prevents all of these, on every copy that is not the live sit
 * Adds Site Health checks that warn when email from a staging copy could still reach real people, when staging copies of the live site would not be detected, when a staging copy is open to anyone, and when tasks that look risky still run.
 * Has a Help tab on every screen and works with the keyboard and screen readers.
 
-**On the live site it does nothing.**
+**On the live site it blocks, hides and holds nothing.** It keeps a note of the live values of the settings a copy tends to change, so that when a copy is pushed over live it can name what came along, and put it back if you click.
 
 Free and open source under the GPL. No pro version, no upsells, no ads in wp-admin, no tracking. And it stays that way.
 
@@ -99,17 +99,37 @@ Fix the email behaviour per environment, so a database copy cannot change it:
 
 == Frequently Asked Questions ==
 
-= Does it work with SMTP plugins? =
+= My staging site is still sending email. Why? =
 
-Yes, for plugins that send through WordPress's own `wp_mail()` function, which is most of them. A few plugins replace `wp_mail()` entirely. Axle Staging Guard detects this and shows a warning on its settings screen, because it cannot intercept those emails.
+Check two things. First, the plugin must see the site as a copy: set `WP_ENVIRONMENT_TYPE` to staging on the copy, or click "This is the live site" on the live site before you copy it. Second, it catches email sent through `wp_mail()`, which covers most SMTP plugins. A plugin that replaces `wp_mail()` or sends through its own connection is not caught, and the settings screen warns when `wp_mail()` has been replaced.
 
-= Will blocked emails break password resets on staging? =
+= Do password resets and sign-up emails still work on staging? =
 
-No. Blocked emails are reported to WordPress as sent, so forms and password resets behave normally. Use redirect mode if you need to receive them.
+The forms behave normally, because a blocked email is reported to WordPress as sent, but by default the message is not delivered. To receive it, redirect all email to a test address, or add your address or domain under "Always deliver to".
+
+= Can I see which emails would have gone out? =
+
+Yes. The last 50 stopped emails are listed with recipient, subject and time, and message text too if you turn that on. Entries are deleted after 7 days by default. Stopped email is not queued, so turning the plugin off does not send it later.
+
+= Does a password on staging keep search engines out? =
+
+With the gate turned on, a visitor without the password, a crawler included, gets the password screen instead of the page, unless you let their address or the path skip it. Copies also send `noindex` and, unless a real robots.txt file sits on the server, a blocking robots.txt. Files in wp-content/uploads are served by the web server, so the password does not cover them.
+
+= Can I hide staging from Google without touching the live site? =
+
+Yes. The noindex headers and robots.txt apply only on a copy. The live site is not blocked or hidden, and the plugin changes the setting under Settings > Reading only if you click to put a live value back after a copy was pushed over live. Pages Google has already indexed are not removed at once; Search Console has a removal tool for that.
+
+= Which tools can password protect a staging site? =
+
+Your host's HTTP authentication is one. This plugin adds a password gate inside WordPress, with named share links for clients that last 1 to 30 days. It is off until you turn it on.
+
+= Can the REST API still be used on a protected staging site? =
+
+Yes, for logged-in requests, for example with an application password. If you let only people who can edit posts skip the gate, the account needs that right. Anonymous REST requests are stopped by the gate unless you add the path to the skip list or allow the IP address.
 
 = What if I copy the staging database to production? =
 
-The production lock is still stored, and the live domain still matches it, so the live site stays unguarded. The search engine setting under Settings > Reading is never changed by this plugin.
+The production lock is still stored, and the live domain still matches it, so the live site stays unguarded. Settings from the copy can come along, "Discourage search engines" included. The plugin names them, and changes them back only if you click "Put the live values back".
 
 = Can I change how the environment is detected? =
 
