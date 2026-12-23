@@ -63,7 +63,8 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_log_cleared` | action | `( string $list, int $removed )`. A list was cleared by hand: `mail`, `http` or `held` |
 | `axle_staging_guard_gate_enabled` | filter | `( bool $on )`. Whether the password gate is on. It cannot turn the gate on for the live site |
 | `axle_staging_guard_gate_allow_request` | filter | `( bool $allowed, string $reason, string $path )`. Let a request past the gate. `$reason` is `user`, `ip`, `path`, `loopback`, `session`, `link` or empty. `loopback` is a signed request from this same site, made with `AxleUi::loopback_headers()`: it passes the gate and nothing else |
-| `axle_staging_guard_gate_user_allowed` | filter | `( bool $allowed, WP_User $user )`. Whether a logged-in user skips the gate. Default true for every logged-in user |
+| `axle_staging_guard_gate_user_allowed` | filter | `( bool $allowed, WP_User $user )`. Whether a logged-in user skips the gate. Default true for every logged-in user, or with the "Only people who can edit posts" setting, true for users with `edit_posts` |
+| `axle_staging_guard_gate_user_capability` | filter | `( string $capability )`. The capability a logged-in user needs to skip the gate when the gate is set to "Only people who can edit posts". Default `edit_posts` |
 | `axle_staging_guard_gate_bypass_paths` | filter | `( string[] $paths )`. Paths that skip the gate. `*` matches anything. REST routes are matched as `/wp-json/<route>` |
 | `axle_staging_guard_gate_allowed_ips` | filter | `( string[] $ips )`. Addresses and CIDR ranges that skip the gate |
 | `axle_staging_guard_gate_client_ip` | filter | `( string $ip, string $remote )`. The visitor's address, worked out from `REMOTE_ADDR` and the trusted proxies. `$remote` is `REMOTE_ADDR` |
@@ -175,6 +176,7 @@ wp axle-staging-guard clear-log [--list=mail|http|all]
 
 wp axle-staging-guard gate on [--password=<password>]   # needs a password, set now or earlier
 wp axle-staging-guard gate off
+wp axle-staging-guard gate users <all|editors>   # which logged-in accounts skip the gate
 wp axle-staging-guard gate status [--format=json]
 wp axle-staging-guard gate link create <name> [--days=7] [--porcelain]   # prints the link
 wp axle-staging-guard gate link list [--format=table|csv|json|ids|count]
@@ -214,7 +216,7 @@ On **Tools > Staging Guard > Password gate** you can put one shared password in 
 
 | Who | How |
 | --- | --- |
-| Logged-in users | Always, unless `axle_staging_guard_gate_user_allowed` says no. REST requests need a logged-in user too, for example with an application password. A cookie login without a REST nonce counts as not logged in |
+| Logged-in users | Every account by default. The gate setting "Logged-in people who skip the gate" can limit it to people who can edit posts (`edit_posts`, filterable with `axle_staging_guard_gate_user_capability`), so the customer or member accounts in a copied database see the password screen. `axle_staging_guard_gate_user_allowed` has the last word. REST requests need a logged-in user too, for example with an application password. A cookie login without a REST nonce counts as not logged in |
 | IP addresses | A list of addresses and CIDR ranges (IPv4 and IPv6). `REMOTE_ADDR`, or behind a trusted proxy the visitor's address from `X-Forwarded-For` (see above) |
 | Paths | A list such as `/health` or `/webhooks/*`. A `*` matches anything, and `/` alone is the home page. Paths are cleaned first, so `/health/../about` does not count as `/health`. A REST route is matched as `/wp-json/<route>`. A page request under an open path whose query string asks WordPress for other content (a post ID, a page name, a search, a feed, a post type, any public query var) is gated like any other, so `/` cannot show every post. `/*` and other patterns that match every path are refused when saved: they would turn the gate off |
 | Always open | `/robots.txt`, `/favicon.ico`, `/wp-login.php` and `/wp-cron.php` |

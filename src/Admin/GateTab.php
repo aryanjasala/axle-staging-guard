@@ -226,6 +226,16 @@ final class GateTab implements Service {
 						</td>
 					</tr>
 					<tr>
+						<th scope="row"><label for="axle-sg-gate-users"><?php esc_html_e( 'Logged-in people who skip the gate', 'axle-staging-guard' ); ?></label></th>
+						<td>
+							<select id="axle-sg-gate-users" name="gate_users">
+								<option value="all" <?php selected( 'editors' === $saved['gate_users'] ? 'editors' : 'all', 'all' ); ?>><?php esc_html_e( 'Everyone with an account', 'axle-staging-guard' ); ?></option>
+								<option value="editors" <?php selected( 'editors' === $saved['gate_users'] ? 'editors' : 'all', 'editors' ); ?>><?php esc_html_e( 'Only people who can edit posts', 'axle-staging-guard' ); ?></option>
+							</select>
+							<p class="description"><?php esc_html_e( 'A copy of a shop or a membership site holds every customer account. Choose the second option so those accounts see the password screen like any visitor.', 'axle-staging-guard' ); ?></p>
+						</td>
+					</tr>
+					<tr>
 						<th scope="row"><label for="axle-sg-gate-ips"><?php esc_html_e( 'Skip the gate for IP addresses', 'axle-staging-guard' ); ?></label></th>
 						<td>
 							<textarea id="axle-sg-gate-ips" name="gate_ips" rows="3" class="large-text code" placeholder="203.0.113.7&#10;198.51.100.0/24"><?php echo esc_textarea( implode( "\n", (array) $saved['gate_ips'] ) ); ?></textarea>
@@ -413,6 +423,7 @@ final class GateTab implements Service {
 						'password' => isset( $_POST['gate_password'] ) && is_string( $_POST['gate_password'] ) ? wp_unslash( $_POST['gate_password'] ) : '',
 						'enable'   => ! empty( $_POST['gate_enabled'] ),
 						'ips'      => isset( $_POST['gate_ips'] ) ? Access::parse_ips( sanitize_textarea_field( wp_unslash( $_POST['gate_ips'] ) ) ) : array(),
+						'users'    => isset( $_POST['gate_users'] ) && 'editors' === sanitize_key( wp_unslash( $_POST['gate_users'] ) ) ? 'editors' : 'all',
 						'paths'    => isset( $_POST['gate_paths'] ) ? Access::parse_paths( sanitize_textarea_field( wp_unslash( $_POST['gate_paths'] ) ), $refused ) : array(),
 					)
 				);
@@ -450,7 +461,7 @@ final class GateTab implements Service {
 	/**
 	 * Saves the password, the switch and the exceptions.
 	 *
-	 * @param array{password: string, enable: bool, ips: string[], paths: string[]} $fields Sanitized form fields, read after the nonce check.
+	 * @param array{password: string, enable: bool, ips: string[], paths: string[], users: string} $fields Sanitized form fields, read after the nonce check.
 	 * @return array Query arguments for the redirect.
 	 */
 	private function save_gate( array $fields ): array {
@@ -458,6 +469,7 @@ final class GateTab implements Service {
 		$enable   = (bool) $fields['enable'];
 		$ips      = (array) $fields['ips'];
 		$paths    = (array) $fields['paths'];
+		$users    = 'editors' === $fields['users'] ? 'editors' : 'all';
 
 		$was_on  = (bool) $this->settings->get( 'gate_enabled' );
 		$changed = '';
@@ -474,6 +486,7 @@ final class GateTab implements Service {
 			array(
 				'gate_ips'   => $ips,
 				'gate_paths' => $paths,
+				'gate_users' => $users,
 			)
 		);
 
