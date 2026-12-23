@@ -1,5 +1,6 @@
 const { request: playwrightRequest } = require( '@playwright/test' );
 const { test, expect, wp, wpEval } = require( './utils' );
+require( './profile-off' );
 const { BASE_URL } = require( './utils/config' );
 
 const OPTION = 'axle_staging_guard_settings';

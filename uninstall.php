@@ -24,6 +24,15 @@ function axle_staging_guard_uninstall_site(): void {
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uninstall only: transients with a variable name cannot be listed another way.
 	$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s OR option_name LIKE %s", $wpdb->esc_like( '_transient_axle_sg_' ) . '%', $wpdb->esc_like( '_transient_timeout_axle_sg_' ) . '%', $wpdb->esc_like( 'axle_sg_gate_lock_' ) . '%' ) );
 
+	// A copy's own settings, kept in the uploads folder across a refresh from the live site.
+	$axle_staging_guard_uploads = wp_upload_dir( null, false );
+	$axle_staging_guard_folder  = wp_normalize_path( (string) $axle_staging_guard_uploads['basedir'] ) . '/axle-staging-guard';
+	if ( is_dir( $axle_staging_guard_folder ) ) {
+		require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-base.php';
+		require_once ABSPATH . 'wp-admin/includes/class-wp-filesystem-direct.php';
+		( new WP_Filesystem_Direct( null ) )->rmdir( $axle_staging_guard_folder, true );
+	}
+
 	do {
 		$axle_staging_guard_entries = get_posts(
 			array(

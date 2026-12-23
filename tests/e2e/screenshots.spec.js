@@ -1,6 +1,7 @@
 // Regenerates .wordpress-org/screenshot-N.png (readme.txt "== Screenshots ==" and README.md).
 // Run on demand: npm run screenshots
 const { test, expect, wp, wpEval } = require( './utils' );
+require( './profile-off' );
 const { prepareSite, shot } = require( './utils/media' );
 
 test.describe( 'Screenshots', () => {

@@ -4,6 +4,7 @@
 const fs = require( 'fs' );
 const path = require( 'path' );
 const { test, wp, openEditor, logIn } = require( './utils' );
+require( './profile-off' );
 const { expectNoSeriousA11yViolations } = require( './utils/a11y' );
 
 const config = JSON.parse( fs.readFileSync( path.join( __dirname, 'a11y-screens.json' ), 'utf8' ) );

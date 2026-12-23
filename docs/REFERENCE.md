@@ -106,6 +106,10 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_live_values_undo_seconds` | filter | `( int $seconds )`. How long Undo can put test values back on the live site after "Put the live values back". Default 600 |
 | `axle_staging_guard_live_values_restored` | action | `( string[] $items, string[] $still )`. On the live site, a person put back the live values of settings a copy left there. `$items` holds test-mode item ids, `search-engines`, `password-gate` and `held-tasks`. `$still` lists items the plugin still reads as test mode |
 | `axle_staging_guard_staging_values_found` | action | `( array $found )`. On the first request on the live site after a copy's database came back to it. Finding id => `label`, `kind` (`test`, `mail`, `search`, `gate`, `held`), `now`, `back`, `restorable` and `how`. Fires once per push, for an alert or a log |
+| `axle_staging_guard_profile_enabled` | filter | `( bool $on )`. Whether a copy keeps its own settings in a file and gets them back after a refresh from live. Default true on a copy. It never runs on the live site |
+| `axle_staging_guard_profile_keys` | filter | `( string[] $keys )`. The settings a copy keeps. Names that are not on the built-in list are dropped: the production lock, the copy stamp and the live values can never be added |
+| `axle_staging_guard_profile_restored` | action | `( string[] $keys )`. A copy got its own settings back after a refresh from live. Names only, no values |
+| `axle_staging_guard_profile_undone` | action | `( string[] $keys )`. A person undid that restore |
 | `axle_staging_guard_baseline_taken` | action | `( array $record )`. A copy took its starting point on its first request: when, option and role hashes, plugin versions, active plugins and the theme. No option value is in it |
 | `axle_staging_guard_changes_ignored_options` | filter | `( string[] $patterns )`. Option names the comparison leaves out, `*` matches any run of characters. Default: transients, cron, active plugins, caches, locks and this plugin's own options |
 | `axle_staging_guard_changes_option_limit` | filter | `( int $limit )`. Most option rows the record and the comparison read. Default 20000, between 100 and 100000 |
@@ -192,6 +196,11 @@ wp axle-staging-guard test-mode restore-live        # on the live site: put back
 wp axle-staging-guard changes list [--type=option|plugin|theme|role|content] [--format=table|csv|json|ids|count]  # what changed on this copy
 wp axle-staging-guard changes script                # WP-CLI commands for the live site, to read and run by hand
 wp axle-staging-guard changes start-over [--yes]    # count changes from now
+wp axle-staging-guard profile status [--format=json]   # whether this copy's own settings are kept, and what the last restore changed
+wp axle-staging-guard profile save                  # write the profile now
+wp axle-staging-guard profile restore               # merge the saved profile into the settings now
+wp axle-staging-guard profile undo                  # put back what the last restore replaced
+wp axle-staging-guard profile forget                # delete the profile and start a new one
 
 wp axle-staging-guard hold list [--format=table|csv|json|ids|count]      # every scheduled task and whether it is held
 wp axle-staging-guard hold add <hook>...
@@ -298,6 +307,20 @@ On its first request a copy takes a starting point: a short hash of every option
 
 "Start over" clears the list after a confirm step. It changes nothing on the site.
 
+## Keeping a copy's own settings
+
+A refresh from live replaces the database, and with it the gate, its share links, the allowed hosts and the held tasks. On a copy, every save also writes those settings to `wp-content/uploads/axle-staging-guard/profile-<hash>.php`, which a database refresh does not touch. When the first request after a refresh finds that the settings carry no marker for this domain, the file is merged back before the gate or any guard reads them.
+
+| What | How |
+| --- | --- |
+| Kept | Email mode, test address and allowed addresses, body logging, search engine hiding, outgoing request mode and host lists, the gate (switch, password hash, signing key, IPs, paths, share links, which accounts skip it) and the held task list and choices |
+| Never kept or restored | The production lock, the copy's stamp, the live site's note of its values, the test-mode recipe and the changes record. They belong to the database that came from live |
+| Where | A file named from a keyed hash of the copy's domain, in a folder closed with `.htaccess`, `web.config` and an empty `index.php`. The file starts with a line that ends the script. The password hash and the signing key are sealed with a key from this site's salts, so a server that shows the file as text gives nothing away |
+| Undo | What the restore replaced is kept in the settings. A notice on Tools > Staging Guard lists what came back, with **Undo** and **Keep and hide this**. `wp axle-staging-guard profile undo` does the same |
+| First request on a new copy | Nothing to restore: the profile starts from the settings the copy has |
+
+A link's use counter and last used time do not rewrite the file. Changing the site's salts makes the sealed values unreadable: the rest still comes back, and the gate has no password until one is set again. If a refresh also replaces the uploads folder there is no file, so the copy starts a new profile and nothing is restored; the plugin cannot tell that apart from a new copy. The live site writes and reads no profile. Deleting the plugin removes the folder, on every site of a network.
+
 ## Scheduled tasks
 
 On **Tools > Staging Guard > Scheduled tasks**, every WP-Cron task and every hook with pending Action Scheduler actions is listed with its owner (the plugin or theme that registered it, when that can be traced), its next run, how often it repeats or how many actions wait, and a summary of its arguments. Tick the tasks to hold on this copy and save.
@@ -364,6 +387,8 @@ Everything else is left to the allowlist on purpose: other private network addre
 | `axle_staging_guard_steps_dismissed` user meta | Whether each admin hid the Get started card |
 | `axle_sg_held` posts (private) | One per held run: task name, when it was due, owner and a summary of its arguments. Deleted after 7 days, and never more than 1,000 |
 | Settings option, gate keys | The password hash, the signing secret, the allowed IPs and paths, and the share links: name, dates, visits and who made it. Links expired for 30 days are removed |
+| `uploads/axle-staging-guard/profile-*.php` file (copies only) | The kept settings listed under Keeping a copy's own settings, with the password hash and the signing key sealed. Removed on uninstall |
+| Settings option, profile keys | A marker (the domain hash and the time) and what the last restore replaced, for Undo |
 | `axle_sg_gate_fail_*` transients | Wrong password counters, under a hash of the address, for 15 minutes |
 | `axle_staging_guard_baseline` option (not autoloaded) | A copy's starting point: when it was taken, a 12 character hash for each option, plugin versions, active plugins, the theme and a hash for each role. No option value. Removed on uninstall |
 | Settings option, push keys | A copy's stamp (time and a domain hash), the live site's note of its switches (each plugin's test-mode value, `blog_public`, the gate switch and the held list, never a key), what the last push brought and the Undo record |
@@ -382,7 +407,7 @@ The log can hold personal data: email addresses, subjects and, if you turn it on
 
 The request list holds no personal data by design: no query strings, bodies or headers, and path parts that look like email addresses, hashes or keys are masked. It is deleted on the same schedule, and the suggested privacy policy text mentions it, but it needs no export or erase entry. The held task list keeps no values either, only the task name, its owner and a summary of the arguments. The live site keeps no log at all.
 
-The share links hold a name an administrator typed, which can be a person's name, and the ID of the user who made the link. They take part in **Tools > Export Personal Data**, which lists the links a person made, and **Tools > Erase Personal Data**, which clears the name and the maker but keeps the link working. Visitors who get in receive one cookie with a signed token and are not otherwise tracked.
+The share links hold a name an administrator typed, which can be a person's name, and the ID of the user who made the link. They take part in **Tools > Export Personal Data**, which lists the links a person made, and **Tools > Erase Personal Data**, which clears the name and the maker but keeps the link working. Visitors who get in receive one cookie with a signed token and are not otherwise tracked. The same link names and maker IDs are in a copy's profile file in the uploads folder: erasing a person rewrites it, and the suggested privacy policy text mentions it.
 
 ## Multisite
 
