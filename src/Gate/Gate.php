@@ -35,6 +35,8 @@ final class Gate implements Service {
 
 	private const FAILS = 'axle_sg_gate_fail_';
 
+	private const LOCK = 'axle_sg_gate_lock_';
+
 	/**
 	 * Hook priority that runs before WooCommerce's wc-ajax handler (template_redirect, 0).
 	 */
@@ -731,7 +733,13 @@ final class Gate implements Service {
 			return 'expired';
 		}
 
+		// One try at a time per visitor, so parallel guesses cannot all read the same count.
+		if ( '' !== $ip && ! $this->lock_attempts( $ip ) ) {
+			return 'locked';
+		}
+
 		if ( '' !== $ip && $this->locked_for( $ip ) > 0 ) {
+			$this->unlock_attempts( $ip );
 			return 'locked';
 		}
 
@@ -742,6 +750,8 @@ final class Gate implements Service {
 			if ( '' !== $ip ) {
 				delete_transient( $this->fail_key( $ip ) );
 			}
+
+			$this->unlock_attempts( $ip );
 
 			$expires = time() + $this->session_hours() * HOUR_IN_SECONDS;
 			$this->set_cookie( Access::session_token( $expires, (string) $this->settings->get( 'gate_hash' ), $this->links->secret() ), $expires );
@@ -758,9 +768,66 @@ final class Gate implements Service {
 
 		if ( '' !== $ip ) {
 			$this->record_failure( $ip );
+			$this->unlock_attempts( $ip );
 		}
 
 		return 'password';
+	}
+
+	/**
+	 * Takes the short lock that keeps one visitor's password tries in line.
+	 *
+	 * The row is inserted with INSERT IGNORE, so only one request can hold it. A lock older than a few seconds is a request that died, and is taken over.
+	 *
+	 * @param string $ip The visitor's IP address.
+	 * @return bool False when the lock stayed busy, which counts as a lockout for that try.
+	 */
+	private function lock_attempts( string $ip ): bool {
+		global $wpdb;
+
+		if ( ! is_object( $wpdb ) || ! isset( $wpdb->options ) ) {
+			return true;
+		}
+
+		$name = self::LOCK . substr( $this->fail_key( $ip ), strlen( self::FAILS ) );
+
+		for ( $try = 0; $try < 20; $try++ ) {
+			// A one-row insert on a name that is free, and a read of the one row. No cache can answer for them.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- A lock must be taken by the database itself.
+			$taken = (int) $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$wpdb->options} ( option_name, option_value, autoload ) VALUES ( %s, %s, 'off' )", $name, (string) time() ) );
+
+			if ( $taken > 0 ) {
+				return true;
+			}
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same lock row, read without the cache.
+			$since = (int) $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM {$wpdb->options} WHERE option_name = %s", $name ) );
+
+			if ( $since > 0 && time() - $since > 10 ) {
+				$this->unlock_attempts( $ip );
+				continue;
+			}
+
+			usleep( 50000 );
+		}
+
+		return false;
+	}
+
+	/**
+	 * Lets the next try for this visitor go.
+	 *
+	 * @param string $ip The visitor's IP address.
+	 */
+	private function unlock_attempts( string $ip ): void {
+		global $wpdb;
+
+		if ( ! is_object( $wpdb ) || ! isset( $wpdb->options ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Same lock row.
+		$wpdb->delete( $wpdb->options, array( 'option_name' => self::LOCK . substr( $this->fail_key( $ip ), strlen( self::FAILS ) ) ) );
 	}
 
 	/**
