@@ -49,8 +49,9 @@ Every agency has a staging story: a copy of the live database goes to staging an
 - Admin bar colored by environment, and `[Staging]` at the start of every browser tab title
 - Staging database on the live site: each copy stamps its database, and the live site notes its own values. When staging is pushed to live, the first request names what came with it (test mode, WP Mail SMTP sending nothing, "Discourage search engines", the copy's gate and held tasks) on Tools > Staging Guard and in Site Health, with one click to put live back and Undo
 - Production lock: mark the live site once, and every database copy on another domain counts as staging, even when a copied wp-config.php says production
+- A copy known by its address: when nothing else says what a site is, an address that only a copy has (localhost, a private IP, a host's temporary domain) guards a new install from its first page, and a word such as staging in the address asks you. An update never turns guards on by itself
 - Site Health checks that warn when email could still reach real people, when a staging copy is open to anyone, when risky tasks still run and when live payment or mail settings remain on a copy
-- Other Axle plugins ask `AxleUi::environment_type()` ('is this live?'), and this plugin answers staging for a copy it found by lock or hosts, where core says production
+- Other Axle plugins ask `AxleUi::environment_type()` ('is this live?'), and this plugin answers staging for a copy it found by lock, hosts or address, where core says production
 
 ## Install
 
@@ -77,7 +78,7 @@ define( 'AXLE_STAGING_GUARD_HTTP_MODE', 'block' );      // allow, log or block
 define( 'AXLE_STAGING_GUARD_HTTP_ALLOWED_HOSTS', 'sandbox.paypal.com, *.youragency.com' );
 ```
 
-It decides a copy is not live from `WP_ENVIRONMENT_TYPE` when that is set, otherwise from the **production lock**: a hash of the live domain, which survives the search-replace step of a migration.
+It decides a copy is not live from `WP_ENVIRONMENT_TYPE` when that is set, otherwise from the **production lock**: a hash of the live domain, which survives the search-replace step of a migration. With neither, it looks at the site's own address.
 
 ## Screenshots
 
@@ -115,6 +116,7 @@ src/
 ├── Plugin.php             creates the services, guards load only when not production
 ├── Settings.php           the settings option and allowlist parsing
 ├── Environment.php        environment detection and the production lock
+├── AddressRules.php       addresses that look like a copy's
 ├── Mail/
 │   ├── Guard.php          who an email may reach
 │   └── Log.php            the stopped email list

@@ -5,11 +5,45 @@
 1. **`WP_ENVIRONMENT_TYPE`**, from wp-config.php or the server environment, when it is set. `staging`, `development` and `local` turn the guards on. `production` turns them off, unless the production hosts or the lock below say this domain is not the live one: a host's "clone site" and a backup restored on another server copy wp-config.php too, so its `production` proves nothing on a copy. The `axle_staging_guard_production_constant_wins` filter lets the constant win, for setups where every copy sets its own.
 2. Otherwise **`AXLE_STAGING_GUARD_PRODUCTION_HOSTS`**, a list of the live site's domains. A domain on the list is production, anything else is staging. This is the most reliable option when the live site answers on several domains, and on multisite networks with mapped domains.
 3. Otherwise the **production lock**, set on the live site from **Tools > Staging Guard** or with `wp axle-staging-guard lock-production`. It stores `sha256( 'axle-staging-guard|' . <live domain> )`. Any copy whose Site Address domain hashes differently is staging. Search-replace rewrites domain names in the database but not their hashes, so the lock survives a database copy. `www.example.com` and `example.com` count as the same domain.
-4. With none of these, WordPress assumes production and the plugin stays off.
+4. Otherwise the **address** of the site, from `home_url()` only, never from the host of a request (source `address`). See [Knowing a copy by its address](#knowing-a-copy-by-its-address).
+5. With none of these, WordPress assumes production and the plugin stays off.
 
 On a live site where `WP_ENVIRONMENT_TYPE` says production and neither the lock nor the hosts constant is set, Site Health recommends setting the lock as well, and the lock card is shown on Tools > Staging Guard.
 
 When the lock is what makes a copy staging, the admin bar on every screen is coloured and labelled, Tools > Staging Guard shows a warning until each admin dismisses it for that domain, and Site Health lists it as recommended. That is right on a real staging copy, and it is the only sign you would get if the live site's own address changed. Setting `WP_ENVIRONMENT_TYPE` on staging copies makes it explicit and removes the warning.
+
+## Knowing a copy by its address
+
+A **sure** match is an address only a copy or a development site has:
+
+| Address | Type | Source |
+| --- | --- | --- |
+| `localhost`, `*.localhost`, `*.test`, `*.example`, `*.invalid` | local | [RFC 6761](https://www.rfc-editor.org/rfc/rfc6761) |
+| `*.local` | local | [RFC 6762](https://www.rfc-editor.org/rfc/rfc6762) |
+| `*.ddev.site` | local | [DDEV](https://docs.ddev.com/en/stable/users/usage/networking/) |
+| `*.lndo.site` | local | [Lando](https://docs.lando.dev/landofile/proxy.html) |
+| Loopback and private IP addresses | local | |
+| `*.kinsta.cloud` | staging | [Kinsta](https://kinsta.com/docs/wordpress-hosting/wordpress-domains/wordpress-temporary-url/) |
+| `*.wpengine.com` | staging | [WP Engine](https://wpengine.com/support/going-live/) |
+| `*.wpenginepowered.com` | staging | [WP Engine](https://wpengine.com/support/environments/) |
+| `*.cloudwaysapps.com` | staging | [Cloudways](https://support.cloudways.com/en/articles/5380509-how-to-recover-or-restore-a-deleted-application-or-server-on-cloudways) |
+| `*.sg-host.com` | staging | [SiteGround](https://www.siteground.com/tutorials/wordpress/wordpress-automatic-migrator) |
+| `*.instawp.xyz` | staging | [InstaWP](https://docs.instawp.com/faqs/blocked-by-firewall-or-antivirus) |
+| `dev-*.pantheonsite.io`, `test-*.pantheonsite.io` | staging | [Pantheon](https://docs.pantheon.io/guides/domains/platform-domains) |
+
+A **maybe** match is a whole label of the host equal to `staging`, `stage`, `stg`, `dev`, `test`, `uat` or `preprod`, or ending in `-staging` or `-dev` (the ending of the domain, such as `.dev`, does not count), or a first folder of `/staging` or `/dev`. It only ever asks.
+
+Whether a sure match guards by itself is saved once, in `axle_staging_guard_address_rules`:
+
+| Site | Saved | What happens |
+| --- | --- | --- |
+| New install | `on` | A sure match is guarded from the first page |
+| Update, and the address matches no sure rule | `on` | Nothing changes now. A later copy on a sure address is guarded |
+| Update, and the address matches a sure rule | `ask` | Nothing changes. This may be a live site, so you are asked |
+
+The question is one card on Tools > Staging Guard, never a notice elsewhere. **It is a copy, guard it** saves a hash of the address, folder included, so a copy of this database on another address is not guarded by the answer. **It is the live site** sets the production lock. The same card explains when guards are on because of the address. Each person can dismiss it until the address changes. Site Health names the address, and Network Admin > Settings > Staging Guard lists the sites of a network that are guarded this way. On a network each site decides for itself, when it is first visited.
+
+`WP_ENVIRONMENT_TYPE`, the production hosts and the production lock always win over the address. A refresh of a copy from the live site takes a confirmed answer with it, so the copy asks again.
 
 ## Constants
 
@@ -58,6 +92,11 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard_mail_stopped` | action | `( array $entry, array $atts )`. Fires when an email is blocked or redirected. `$entry` has `id`, `to`, `subject`, `action`, `delivered` and `body` |
 | `axle_staging_guard_http_blocked` | action | `( array $entry )`. A request was blocked. `$entry` has `id`, `method`, `host`, `path`, `action`, `reason` and `caller` |
 | `axle_staging_guard_http_logged` | action | `( array $entry )`. A request went through in log only mode and was recorded |
+| `axle_staging_guard_address_patterns` | filter | `( array $patterns )`. The address rules, each with `type` (local, staging or development), `strength` (sure or maybe) and `match` (a host with `*`, `label:name`, `path:/folder`, `ip:loopback` or `ip:private`). Runs while plugins load, so add it from a plugin or mu-plugin |
+| `axle_staging_guard_address_match` | filter | `( array\|null $match, string $home_url )`. What the address looks like: `type`, `rule` and `strength`, or null. An unknown type counts as staging |
+| `axle_staging_guard_address_question` | filter | `( string $question, string $address )`. The question on the card |
+| `axle_staging_guard_address_confirmed` | action | `( string $answer, string $domain )`. A person said the address is a `copy` or the `live` site |
+| `axle_staging_guard_guarded_by_address` | action | `( string $domain, string $type )`. The guards are on because of the address. Once for each address |
 | `axle_staging_guard_production_locked` | action | `( string $domain )`. The production lock was set on this domain |
 | `axle_staging_guard_production_unlocked` | action | The production lock was removed |
 | `axle_staging_guard_settings_saved` | action | `( array $new, array $old )`. Settings were saved, from the screen or WP-CLI. The gate's password hash and secret are left out |
@@ -137,13 +176,13 @@ When a constant is set, its setting on the screen is read-only.
 
 ## Answering other Axle plugins
 
-Core calls every site production unless `WP_ENVIRONMENT_TYPE` is set, so a copy found by the production lock or the production hosts still reports production to other plugins. Staging Guard hooks `axle_environment_type`, which the Axle family reads through `AxleUi::environment_type()`, and returns what it detected whenever core says production. An answer other than production is never changed.
+Core calls every site production unless `WP_ENVIRONMENT_TYPE` is set, so a copy found by the production lock, the production hosts or its address still reports production to other plugins. Staging Guard hooks `axle_environment_type`, which the Axle family reads through `AxleUi::environment_type()`, and returns what it detected whenever core says production. An answer other than production is never changed.
 
 ## Changing the detected environment
 
 ```php
 add_filter( 'axle_staging_guard_environment', function ( array $environment ) {
-	// [ 'type' => 'production|staging|development|local', 'source' => 'constant|hosts|lock|default' ]
+	// [ 'type' => 'production|staging|development|local', 'source' => 'constant|hosts|lock|address|default' ]
 	if ( str_ends_with( $_SERVER['HTTP_HOST'] ?? '', '.test' ) ) {
 		return array( 'type' => 'local', 'source' => 'filter' );
 	}
@@ -172,6 +211,7 @@ They only read. Nothing that changes a setting, sends email, clears a list, hold
 wp axle-staging-guard status [--format=json]       # environment, how it was detected, what is guarded
 wp axle-staging-guard lock-production              # mark the current domain as the live site
 wp axle-staging-guard unlock-production
+wp axle-staging-guard confirm-copy                 # this address is a copy: turn the guards on
 wp axle-staging-guard log [--format=table|csv|json|count]
 wp axle-staging-guard test-email <to>              # prints blocked, redirected, partly_blocked or sent
 wp axle-staging-guard http-log [--format=table|csv|json|count]
@@ -384,6 +424,10 @@ Everything else is left to the allowlist on purpose: other private network addre
 | `axle_sg_mail` posts (private) | One per stopped email: recipients, subject, what happened and, only if keep-bodies is on, the message. Deleted after 7 days, and never more than 1,000 |
 | `axle_sg_http` posts (private) | One per distinct outgoing request: method, host, masked path, caller, count and first seen. Deleted 7 days after they were last seen, and never more than 1,000 |
 | `axle_staging_guard_lock_notice_dismissed` user meta | Which domain each admin hid the lock warning for |
+| `axle_staging_guard_address_rules` option (autoloaded) | `on` or `ask` |
+| `axle_staging_guard_copy_hash` option (autoloaded) | Hash of the address confirmed as a copy |
+| `axle_staging_guard_address_seen` option (autoloaded) | Hash of the address the guards were last announced for |
+| `axle_staging_guard_address_dismissed` user meta | Which address each admin hid the card for |
 | `axle_staging_guard_steps_dismissed` user meta | Whether each admin hid the Get started card |
 | `axle_sg_held` posts (private) | One per held run: task name, when it was due, owner and a summary of its arguments. Deleted after 7 days, and never more than 1,000 |
 | Settings option, gate keys | The password hash, the signing secret, the allowed IPs and paths, and the share links: name, dates, visits and who made it. Links expired for 30 days are removed |
