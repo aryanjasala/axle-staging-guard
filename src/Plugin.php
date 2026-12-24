@@ -10,6 +10,7 @@ namespace AryanX\Axle\StagingGuard;
 use AryanX\Axle\StagingGuard\Admin\AdminBar;
 use AryanX\Axle\StagingGuard\Admin\ChangesTab;
 use AryanX\Axle\StagingGuard\Admin\LockNotice;
+use AryanX\Axle\StagingGuard\Admin\NetworkSites;
 use AryanX\Axle\StagingGuard\Admin\ProfileNotice;
 use AryanX\Axle\StagingGuard\Admin\SettingsPage;
 use AryanX\Axle\StagingGuard\Changes\Baseline;
@@ -250,6 +251,10 @@ final class Plugin {
 		// Shared with the other Axle plugins through AxleUi::environment_type(). Registered everywhere: the answer is "production" on the live site.
 		add_filter( 'axle_environment_type', array( $this->environment, 'publish_type' ) );
 		add_action( 'init', array( $this->environment, 'announce_address_guard' ) );
+
+		if ( is_multisite() ) {
+			$services[] = new NetworkSites( $this->settings );
+		}
 
 		foreach ( $services as $service ) {
 			$service->register();
