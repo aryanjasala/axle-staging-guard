@@ -79,10 +79,13 @@ final class Command {
 	public function status( array $args, array $assoc_args ): void {
 		$policy = $this->mail->policy();
 		$http   = $this->http->policy();
+		$match  = $this->environment->address_match();
 		$status = array(
 			'environment'    => $this->environment->type(),
 			'source'         => $this->environment->source(),
 			'domain'         => $this->environment->domain(),
+			// What the address looks like. It only decides when the source is "address".
+			'address_rule'   => $match ? $match['rule'] . ' (' . $match['strength'] . ')' : '',
 			'guards'         => $this->environment->is_guarded() ? 'on' : 'off',
 			'email'          => $policy['mode'] . ( 'redirect' === $policy['mode'] ? ' to ' . $policy['redirect_to'] : '' ),
 			'allowlist'      => implode( ', ', $policy['allowlist'] ),
@@ -111,6 +114,22 @@ final class Command {
 	public function lock_production(): void {
 		$this->environment->lock();
 		\WP_CLI::success( 'Production locked to ' . $this->environment->domain() . '. Copies on other domains are now treated as staging.' );
+	}
+
+	/**
+	 * Says that this address is a copy's, so the guards turn on.
+	 *
+	 * For a live site, use lock-production instead.
+	 *
+	 * @subcommand confirm-copy
+	 */
+	public function confirm_copy(): void {
+		if ( ! in_array( $this->environment->source(), array( 'default', 'address' ), true ) ) {
+			\WP_CLI::error( 'This site is already decided by ' . $this->environment->source() . ': ' . $this->environment->explain() );
+		}
+
+		$this->environment->confirm_copy();
+		\WP_CLI::success( $this->environment->address() . ' counts as a copy. The guards are on.' );
 	}
 
 	/**
