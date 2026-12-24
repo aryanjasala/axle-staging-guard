@@ -4,7 +4,7 @@ Tags: staging, disable emails, email, noindex, password protect
 Requires at least: 6.6
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 2.7.0
+Stable tag: 2.8.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -251,6 +251,9 @@ Code that does not go through the WordPress HTTP API: a PHP SDK that opens its o
 6. The Logs tab: stopped email, the tools and stopped outgoing calls.
 
 == Changelog ==
+
+= 2.8.0 =
+* New: name the plugin it works well with above the footer
 
 = 2.7.0 =
 * New: guard a copy by its address, even without the production lock

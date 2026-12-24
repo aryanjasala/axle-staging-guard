@@ -3,7 +3,7 @@
  * Plugin Name:       Axle Staging Guard
  * Plugin URI:        https://axlewp.com/plugins/axle-staging-guard/
  * Description:       Copied your live site to staging? Stop it emailing customers and showing in Google, and block live API calls when you choose.
- * Version:           2.7.0
+ * Version:           2.8.0
  * Requires at least: 6.6
  * Requires PHP:      7.4
  * Author:            Aryan Jasala
@@ -19,7 +19,7 @@ namespace AryanX\Axle\StagingGuard;
 
 defined( 'ABSPATH' ) || exit;
 
-const VERSION     = '2.7.0';
+const VERSION     = '2.8.0';
 const PLUGIN_FILE = __FILE__;
 
 // PSR-4: AryanX\Axle\StagingGuard\Foo\Bar lives in src/Foo/Bar.php.
