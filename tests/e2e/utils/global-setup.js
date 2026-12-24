@@ -65,6 +65,9 @@ module.exports = async function globalSetup() {
 			// Option did not exist.
 		}
 	}
+	// The test site is on localhost, which the address rules would guard by itself. The specs start from a site
+	// that is asked instead. round9-address.spec.js covers the other states and puts this back.
+	wp( 'option', 'update', 'axle_staging_guard_address_rules', 'ask' );
 
 	const context = await request.newContext( { baseURL: BASE_URL } );
 	// wp-login.php refuses logins unless its test cookie was set first.

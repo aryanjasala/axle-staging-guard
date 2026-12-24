@@ -166,7 +166,7 @@ final class Abilities implements Service {
 					'is_live_site' => array( 'type' => 'boolean' ),
 					'source'       => array(
 						'type'        => 'string',
-						'description' => 'constant, hosts, lock, default or filter.',
+						'description' => 'constant, hosts, lock, address, default or filter.',
 					),
 					'explanation'  => array( 'type' => 'string' ),
 					'email'        => array(

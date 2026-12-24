@@ -62,6 +62,7 @@
       "include": [".axle-sg-lock-notice", "#wp-admin-bar-axle-staging-guard"],
       "cleanup": [["option", "delete", "axle_staging_guard_settings"]]
     },
+    {"name": "Tools > Staging Guard on a copy guarded by its address: card and toolbar badge", "setup": [["option", "update", "axle_staging_guard_address_rules", "on"]], "url": "/wp-admin/tools.php?page=axle-staging-guard", "include": [".axle-sg-address", "#wp-admin-bar-axle-staging-guard"], "cleanup": [["option", "update", "axle_staging_guard_address_rules", "ask"]]},
     {
       "name": "Front end toolbar badge on a staging copy",
       "setup": [["eval", "update_option( 'axle_staging_guard_settings', array( 'production_hash' => AryanX\\Axle\\StagingGuard\\Environment::hash( 'shop.example.com' ) ), false );"]],

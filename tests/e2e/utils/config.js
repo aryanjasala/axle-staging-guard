@@ -12,5 +12,5 @@ module.exports = {
 	// This plugin's own Docker site by default. A shared site can be used by pointing WP_COMPOSE_DIR at its compose folder.
 	COMPOSE_DIR: process.env.WP_COMPOSE_DIR || path.join( __dirname, '..', 'env' ),
 	// Options the plugin stores, cleared before each run.
-	OPTIONS: ['axle_staging_guard_settings', 'axle_staging_guard_mail_log'],
+	OPTIONS: ['axle_staging_guard_settings', 'axle_staging_guard_mail_log', 'axle_staging_guard_address_rules', 'axle_staging_guard_copy_hash', 'axle_staging_guard_address_seen'],
 };

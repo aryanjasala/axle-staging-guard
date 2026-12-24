@@ -17,6 +17,9 @@ defined( 'ABSPATH' ) || exit;
  * it stores a hash of the live domain, which survives a database copy to
  * staging, because search-replace tools rewrite plain domain names but not
  * their hashes.
+ *
+ * A site nothing is known about may still be known by its address: see
+ * AddressRules and decide_address_rules().
  */
 final class Environment {
 
@@ -26,6 +29,21 @@ final class Environment {
 		'staging'     => '#b34700',
 		'production'  => '#1d2327',
 	);
+
+	/**
+	 * Whether a sure address match guards this site by itself: on or ask.
+	 */
+	public const ADDRESS_OPTION = 'axle_staging_guard_address_rules';
+
+	/**
+	 * Hash of the address a person confirmed as a copy.
+	 */
+	public const COPY_OPTION = 'axle_staging_guard_copy_hash';
+
+	/**
+	 * Hash of the last address the guards were announced for.
+	 */
+	public const SEEN_OPTION = 'axle_staging_guard_address_seen';
 
 	private const HASH_CONTEXT = 'axle-staging-guard|';
 
@@ -55,7 +73,7 @@ final class Environment {
 	/**
 	 * Environment type and how it was found.
 	 *
-	 * @return array{type: string, source: string} Source is constant, hosts, lock, default or filter.
+	 * @return array{type: string, source: string} Source is constant, hosts, lock, address, default or filter.
 	 */
 	public function detect(): array {
 		if ( null !== $this->detected ) {
@@ -78,7 +96,7 @@ final class Environment {
 		} elseif ( null !== $saved ) {
 			$environment = $saved;
 		} else {
-			$environment = array(
+			$environment = $this->from_address() ?? array(
 				'type'   => 'production',
 				'source' => 'default',
 			);
@@ -91,7 +109,7 @@ final class Environment {
 		 *     Detected environment.
 		 *
 		 *     @type string $type   One of production, staging, development or local.
-		 *     @type string $source How it was detected: constant, hosts, lock, default or filter.
+		 *     @type string $source How it was detected: constant, hosts, lock, address, default or filter.
 		 * }
 		 */
 		$this->detected = apply_filters( 'axle_staging_guard_environment', $environment );
@@ -143,6 +161,154 @@ final class Environment {
 	}
 
 	/**
+	 * What the address says, when nothing else says anything.
+	 *
+	 * @return array{type: string, source: string}|null Null when the address alone does not guard this site.
+	 */
+	private function from_address(): ?array {
+		$confirmed = $this->is_confirmed_copy();
+		$on        = 'on' === get_option( self::ADDRESS_OPTION, '' );
+
+		if ( ! $confirmed && ! $on ) {
+			return null;
+		}
+
+		$match = $this->address_match();
+		if ( ! $confirmed && ( null === $match || 'sure' !== $match['strength'] ) ) {
+			return null;
+		}
+
+		return array(
+			'type'   => $match['type'] ?? 'staging',
+			'source' => 'address',
+		);
+	}
+
+	/**
+	 * What the site's address looks like. It says nothing about the lock or the other sources.
+	 *
+	 * @return array{type: string, rule: string, strength: string}|null
+	 */
+	public function address_match(): ?array {
+		return AddressRules::match( home_url() );
+	}
+
+	/**
+	 * The site's address without its scheme: domain, port and folder.
+	 *
+	 * The folder is part of it, because a copy in example.com/staging shares its domain with the live site.
+	 *
+	 * @return string
+	 */
+	public function address(): string {
+		$parts = wp_parse_url( home_url() );
+
+		return $this->domain() . rtrim( (string) ( $parts['path'] ?? '' ), '/' );
+	}
+
+	/**
+	 * Decides once whether a sure address match guards this site by itself.
+	 *
+	 * A new install is on. A site that was here before the address rules is on
+	 * only when its address matches no sure rule, so nothing changes today and
+	 * later copies are covered. Otherwise it may be a live site on such an
+	 * address, and an update must not stop its email: it is asked instead.
+	 *
+	 * @param bool $fresh Whether the plugin is being installed for the first time.
+	 */
+	public function decide_address_rules( bool $fresh = false ): void {
+		if ( false !== get_option( self::ADDRESS_OPTION, false ) ) {
+			return;
+		}
+
+		// An address with no host, as some command line setups give, says nothing yet.
+		if ( '' === $this->domain() ) {
+			return;
+		}
+
+		$match = $fresh ? null : $this->address_match();
+		add_option( self::ADDRESS_OPTION, null !== $match && 'sure' === $match['strength'] ? 'ask' : 'on', '', true );
+		$this->detected = null;
+	}
+
+	/**
+	 * Whether a person confirmed this address as a copy.
+	 *
+	 * @return bool
+	 */
+	public function is_confirmed_copy(): bool {
+		$hash = (string) get_option( self::COPY_OPTION, '' );
+		if ( '' === $hash ) {
+			return false;
+		}
+
+		foreach ( $this->domain_variants( $this->address() ) as $address ) {
+			if ( hash_equals( $hash, self::hash( $address ) ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Saves that this address is a copy's. Only the hash is stored, so the answer does not follow the database to another address.
+	 */
+	public function confirm_copy(): void {
+		update_option( self::COPY_OPTION, self::hash( $this->address() ), true );
+		$this->detected = null;
+
+		$this->address_answered( 'copy' );
+	}
+
+	/**
+	 * Takes back that this address is a copy's.
+	 */
+	public function forget_copy(): void {
+		delete_option( self::COPY_OPTION );
+		$this->detected = null;
+	}
+
+	/**
+	 * Says that a person answered what this address is.
+	 *
+	 * @param string $answer copy or live.
+	 */
+	public function address_answered( string $answer ): void {
+		/**
+		 * Fires after a person said whether this address is a copy or the live site.
+		 *
+		 * @param string $answer copy or live.
+		 * @param string $domain Domain of the site.
+		 */
+		do_action( 'axle_staging_guard_address_confirmed', $answer, $this->domain() );
+	}
+
+	/**
+	 * Announces, once for each address, that the guards are on because of it. Runs on `init`.
+	 */
+	public function announce_address_guard(): void {
+		if ( wp_installing() || 'address' !== $this->source() ) {
+			return;
+		}
+
+		$hash = self::hash( $this->address() );
+		if ( get_option( self::SEEN_OPTION, '' ) === $hash ) {
+			return;
+		}
+
+		update_option( self::SEEN_OPTION, $hash, true );
+
+		/**
+		 * Fires the first time the guards are on for an address because of the address.
+		 *
+		 * @param string $domain Domain of the site.
+		 * @param string $type   Environment type.
+		 */
+		do_action( 'axle_staging_guard_guarded_by_address', $this->domain(), $this->type() );
+	}
+
+	/**
 	 * Whether WP_ENVIRONMENT_TYPE set to production wins over the production hosts and the lock.
 	 *
 	 * @return bool
@@ -190,7 +356,7 @@ final class Environment {
 	}
 
 	/**
-	 * How the type was found: constant, hosts, lock, default or filter.
+	 * How the type was found: constant, hosts, lock, address, default or filter.
 	 *
 	 * @return string
 	 */
@@ -229,6 +395,20 @@ final class Environment {
 		 * @param string $type  Environment type.
 		 */
 		return (string) apply_filters( 'axle_staging_guard_environment_label', $labels[ $type ] ?? ucfirst( $type ), $type );
+	}
+
+	/**
+	 * Name of the environment, saying so when it was found from the address.
+	 *
+	 * @return string
+	 */
+	public function found_label(): string {
+		if ( 'address' !== $this->source() ) {
+			return $this->label();
+		}
+
+		/* translators: %s: environment name, e.g. "Staging". */
+		return sprintf( __( '%s, from the address', 'axle-staging-guard' ), $this->label() );
 	}
 
 	/**
@@ -383,6 +563,8 @@ final class Environment {
 	 */
 	public function lock(): void {
 		$this->settings->update( array( 'production_hash' => self::hash( $this->domain() ) ) );
+		// Saying this is the live site is the newer answer, also for after the lock is removed.
+		delete_option( self::COPY_OPTION );
 		$this->detected = null;
 
 		/**
@@ -444,6 +626,18 @@ final class Environment {
 					? sprintf( __( 'The production lock matches this domain (%s).', 'axle-staging-guard' ), $this->domain() )
 					/* translators: %s: domain name. */
 					: sprintf( __( 'The production lock was set on a different domain, so this copy on %s is treated as staging.', 'axle-staging-guard' ), $this->domain() );
+
+			case 'address':
+				if ( $this->is_confirmed_copy() ) {
+					/* translators: %s: site address. */
+					return sprintf( __( 'This address (%s) was confirmed as a copy.', 'axle-staging-guard' ), $this->address() );
+				}
+
+				return 'local' === $this->type()
+					/* translators: %s: site address. */
+					? sprintf( __( 'This address (%s) only works on a computer or a private network, so it is treated as a local copy.', 'axle-staging-guard' ), $this->address() )
+					/* translators: %s: site address. */
+					: sprintf( __( 'This address (%s) belongs to a host\'s staging domain, so it is treated as a copy.', 'axle-staging-guard' ), $this->address() );
 
 			case 'default':
 				return __( 'Nothing tells WordPress which environment this is, so it assumes production and the guards are off.', 'axle-staging-guard' );

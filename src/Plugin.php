@@ -10,6 +10,7 @@ namespace AryanX\Axle\StagingGuard;
 use AryanX\Axle\StagingGuard\Admin\AdminBar;
 use AryanX\Axle\StagingGuard\Admin\ChangesTab;
 use AryanX\Axle\StagingGuard\Admin\LockNotice;
+use AryanX\Axle\StagingGuard\Admin\NetworkSites;
 use AryanX\Axle\StagingGuard\Admin\ProfileNotice;
 use AryanX\Axle\StagingGuard\Admin\SettingsPage;
 use AryanX\Axle\StagingGuard\Changes\Baseline;
@@ -143,6 +144,11 @@ final class Plugin {
 	public static function activate(): void {
 		if ( false === get_option( Settings::OPTION ) ) {
 			$settings = new Settings();
+
+			// Versions before 2.1 saved nothing on activation, so their clean-up task tells a reactivation from a new install.
+			if ( ! wp_next_scheduled( Log::PURGE_HOOK ) ) {
+				( new Environment( $settings ) )->decide_address_rules( true );
+			}
 			$settings->update(
 				array(
 					'http_mode'    => 'log',
@@ -178,15 +184,19 @@ final class Plugin {
 	private function __construct() {
 		$this->settings    = new Settings();
 		$this->environment = new Environment( $this->settings );
-		$this->mail        = new Guard( $this->settings, $this->environment, new Log( $this->settings ) );
-		$this->http        = new HttpGuard( $this->settings, $this->environment, new HttpLog( $this->mail->log() ) );
-		$this->gate        = new Gate( $this->settings, $this->environment, new Links( $this->settings ) );
-		$this->hold        = new Hold( $this->settings, new Tasks( $this->settings ), new CronLog( $this->mail->log() ) );
-		$this->test_mode   = new Recipe( $this->settings, $this->environment );
-		$this->push        = new PushCheck( $this->settings, $this->environment, $this->test_mode, $this->hold->tasks() );
-		$this->baseline    = new Baseline( $this->environment );
-		$this->changes     = new Report( $this->baseline, $this->test_mode );
-		$this->profile     = new Profile( $this->settings, $this->environment );
+		// Before anything asks whether to guard. Only a site from before the address rules has nothing saved here.
+		if ( ! wp_installing() ) {
+			$this->environment->decide_address_rules();
+		}
+		$this->mail      = new Guard( $this->settings, $this->environment, new Log( $this->settings ) );
+		$this->http      = new HttpGuard( $this->settings, $this->environment, new HttpLog( $this->mail->log() ) );
+		$this->gate      = new Gate( $this->settings, $this->environment, new Links( $this->settings ) );
+		$this->hold      = new Hold( $this->settings, new Tasks( $this->settings ), new CronLog( $this->mail->log() ) );
+		$this->test_mode = new Recipe( $this->settings, $this->environment );
+		$this->push      = new PushCheck( $this->settings, $this->environment, $this->test_mode, $this->hold->tasks() );
+		$this->baseline  = new Baseline( $this->environment );
+		$this->changes   = new Report( $this->baseline, $this->test_mode );
+		$this->profile   = new Profile( $this->settings, $this->environment );
 	}
 
 	/**
@@ -240,6 +250,11 @@ final class Plugin {
 
 		// Shared with the other Axle plugins through AxleUi::environment_type(). Registered everywhere: the answer is "production" on the live site.
 		add_filter( 'axle_environment_type', array( $this->environment, 'publish_type' ) );
+		add_action( 'init', array( $this->environment, 'announce_address_guard' ) );
+
+		if ( is_multisite() ) {
+			$services[] = new NetworkSites( $this->settings );
+		}
 
 		foreach ( $services as $service ) {
 			$service->register();

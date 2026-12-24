@@ -43,6 +43,7 @@ Axle Staging Guard guards against all of these, on every copy that is not the li
 * Switches payment and mail plugins to test mode by itself on every copy. On the live site you tick what to switch (WooPayments, Stripe for WooCommerce, PayPal Payments, Gravity Forms Stripe Add-On, WP Mail SMTP). The choice is saved in the database, does nothing on the live site and travels with every copy. On the first request on a copy each ticked item switches to test mode once, the old value is kept, a notice on Tools > Staging Guard lists what changed, and each item has an Undo. Only that one setting changes: no plugin is activated or deactivated. After the switch the copy reads the mode back the way the plugin reads it, and says so plainly when a plugin is still live.
 * Catches a staging database on the live site. When a copy's database is pushed to live (a host's "push to live", WP Staging Pro, WP Migrate) or a copy's backup is restored there, the first request on live names what came with it: payment plugins in test mode, WP Mail SMTP sending nothing, "Discourage search engines", the copy's password gate and held tasks. Tools > Staging Guard and Site Health show them, and one click puts the live values back, with Undo.
 * Lists what changed on a copy since it was made: settings, plugins, the theme, roles and the pages and Site Editor items edited since. Values are shown only for plain settings, and anything that looks like a key, token or password is named and never shown. The changes come out as a list of WP-CLI commands for the live site, which you read and run yourself.
+* Knows a copy by its address when nothing else says what the site is. An address that only a copy has, such as localhost, a private IP or a host's temporary domain, guards a new install from its first page. A word such as staging in the address asks you first. An update never turns guards on by itself.
 * Adds Site Health checks that warn when email from a staging copy could still reach real people, when staging copies of the live site would not be detected, when a staging copy is open to anyone, and when tasks that look risky still run.
 * Has a Help tab on every screen and works with the keyboard and screen readers.
 
@@ -59,7 +60,9 @@ Part of [Axle](https://axlewp.com/) by AryanX, a family of free plugins for runn
 
 The lock stores a hash of the live domain instead of the domain itself. Migration tools that search and replace the domain name in the database leave the hash alone, so the lock survives the copy to staging.
 
-If neither is set, WordPress assumes production and Axle Staging Guard stays off.
+3. Otherwise, look at the site's own address. On a new install, addresses such as localhost, *.test, *.local, private IP addresses and hosts' temporary domains (kinsta.cloud, wpengine.com, wpenginepowered.com, cloudwaysapps.com, sg-host.com, and dev- and test- sites on pantheonsite.io) are treated as copies. A word such as staging or dev in the address only asks. After an update, a site already on such an address is asked too, so its email does not stop. The answer is one card on Tools > Staging Guard.
+
+If none of these applies, WordPress assumes production and Axle Staging Guard stays off.
 
 = Settings in wp-config.php =
 
@@ -81,6 +84,7 @@ Fix the email behaviour per environment, so a database copy cannot change it:
 * `wp axle-staging-guard status` shows the environment, how it was detected, and what is guarded.
 * `wp axle-staging-guard lock-production` marks the current domain as the live site.
 * `wp axle-staging-guard unlock-production` removes the lock.
+* `wp axle-staging-guard confirm-copy` says this address is a copy and turns the guards on.
 * `wp axle-staging-guard log` lists stopped email.
 * `wp axle-staging-guard test-email you@example.com` sends a test email and reports what happened to it.
 * `wp axle-staging-guard http-log` lists blocked and logged outgoing requests.
@@ -98,6 +102,14 @@ Fix the email behaviour per environment, so a database copy cannot change it:
 **Every hook, WP-CLI command and constant** is in the [guide on axlewp.com](https://axlewp.com/docs/axle-staging-guard/).
 
 == Frequently Asked Questions ==
+
+= My live site runs on a local network address. Is it guarded now? =
+
+A new install is, and it says so on Tools > Staging Guard. Click "It is the live site" and the guards turn off. A site that was already installed is only asked, and nothing changes until you answer.
+
+= I refreshed my staging copy from the live site and it asks again =
+
+The answer "It is a copy" lives in the database, so a refresh from live replaces it. Set the production lock on the live site, or set WP_ENVIRONMENT_TYPE on the copy, and no question is needed.
 
 = My staging site is still sending email. Why? =
 
