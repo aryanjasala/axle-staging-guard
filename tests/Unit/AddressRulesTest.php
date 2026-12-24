@@ -48,7 +48,7 @@ final class AddressRulesTest extends TestCase {
 			'https://shop.wpenginepowered.com'       => 'sure staging',
 			'https://wordpress-1-2.cloudwaysapps.com' => 'sure staging',
 			'https://shop.sg-host.com'               => 'sure staging',
-			'https://shop.instawp.xyz'               => 'sure staging',
+			'https://shop.instawp.xyz'               => 'maybe staging',
 			'https://dev-shop.pantheonsite.io'       => 'sure staging',
 			'https://test-shop.pantheonsite.io'      => 'sure staging',
 			// Maybe.

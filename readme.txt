@@ -60,7 +60,7 @@ Part of [Axle](https://axlewp.com/) by AryanX, a family of free plugins for runn
 
 The lock stores a hash of the live domain instead of the domain itself. Migration tools that search and replace the domain name in the database leave the hash alone, so the lock survives the copy to staging.
 
-3. Otherwise, look at the site's own address. On a new install, addresses such as localhost, *.test, *.local, private IP addresses and hosts' temporary domains (kinsta.cloud, wpengine.com, wpenginepowered.com, cloudwaysapps.com, sg-host.com, instawp.xyz, and dev- and test- sites on pantheonsite.io) are treated as copies. A word such as staging or dev in the address only asks. After an update, a site already on such an address is asked too, so its email does not stop. The answer is one card on Tools > Staging Guard.
+3. Otherwise, look at the site's own address. On a new install, addresses such as localhost, *.test, *.local, private IP addresses and hosts' temporary domains (kinsta.cloud, wpengine.com, wpenginepowered.com, cloudwaysapps.com, sg-host.com, and dev- and test- sites on pantheonsite.io) are treated as copies. A word such as staging or dev in the address only asks. After an update, a site already on such an address is asked too, so its email does not stop. The answer is one card on Tools > Staging Guard.
 
 If none of these applies, WordPress assumes production and Axle Staging Guard stays off.
 

@@ -55,11 +55,11 @@ final class AddressRules {
 		array( 'staging', 'sure', '*.cloudwaysapps.com' ),
 		/* https://www.siteground.com/tutorials/wordpress/wordpress-automatic-migrator */
 		array( 'staging', 'sure', '*.sg-host.com' ),
-		/* https://docs.instawp.com/faqs/blocked-by-firewall-or-antivirus */
-		array( 'staging', 'sure', '*.instawp.xyz' ),
 		/* https://docs.pantheon.io/guides/domains/platform-domains (live- is left out on purpose) */
 		array( 'staging', 'sure', 'dev-*.pantheonsite.io' ),
 		array( 'staging', 'sure', 'test-*.pantheonsite.io' ),
+		/* InstaWP also hosts live sites there. https://docs.instawp.com/faqs/blocked-by-firewall-or-antivirus */
+		array( 'staging', 'maybe', '*.instawp.xyz' ),
 		array( 'staging', 'maybe', 'label:staging' ),
 		array( 'staging', 'maybe', 'label:stage' ),
 		array( 'staging', 'maybe', 'label:stg' ),

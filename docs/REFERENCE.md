@@ -28,10 +28,9 @@ A **sure** match is an address only a copy or a development site has:
 | `*.wpenginepowered.com` | staging | [WP Engine](https://wpengine.com/support/environments/) |
 | `*.cloudwaysapps.com` | staging | [Cloudways](https://support.cloudways.com/en/articles/5380509-how-to-recover-or-restore-a-deleted-application-or-server-on-cloudways) |
 | `*.sg-host.com` | staging | [SiteGround](https://www.siteground.com/tutorials/wordpress/wordpress-automatic-migrator) |
-| `*.instawp.xyz` | staging | [InstaWP](https://docs.instawp.com/faqs/blocked-by-firewall-or-antivirus) |
 | `dev-*.pantheonsite.io`, `test-*.pantheonsite.io` | staging | [Pantheon](https://docs.pantheon.io/guides/domains/platform-domains) |
 
-A **maybe** match is a whole label of the host equal to `staging`, `stage`, `stg`, `dev`, `test`, `uat` or `preprod`, or ending in `-staging` or `-dev` (the ending of the domain, such as `.dev`, does not count), or a first folder of `/staging` or `/dev`. It only ever asks.
+A **maybe** match is a whole label of the host equal to `staging`, `stage`, `stg`, `dev`, `test`, `uat` or `preprod`, or ending in `-staging` or `-dev` (the ending of the domain, such as `.dev`, does not count), or a first folder of `/staging` or `/dev`. So is `*.instawp.xyz`, because [InstaWP](https://docs.instawp.com/faqs/blocked-by-firewall-or-antivirus) also hosts live sites. It only ever asks.
 
 Whether a sure match guards by itself is saved once, in `axle_staging_guard_address_rules`:
 
