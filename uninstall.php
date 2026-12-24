@@ -17,6 +17,9 @@ function axle_staging_guard_uninstall_site(): void {
 	delete_option( 'axle_staging_guard_test_mode_lock' );
 	delete_option( 'axle_staging_guard_baseline' );
 	delete_option( 'axle_staging_guard_baseline_marker' );
+	delete_option( 'axle_staging_guard_address_rules' );
+	delete_option( 'axle_staging_guard_copy_hash' );
+	delete_option( 'axle_staging_guard_address_seen' );
 	delete_transient( 'axle_sg_held_tick' );
 
 	// Counters for wrong gate passwords and the short-lived "Undo" and "test a URL" states.
@@ -75,3 +78,4 @@ if ( is_multisite() ) {
 // The notice dismissals are user meta, which is shared across a network.
 delete_metadata( 'user', 0, 'axle_staging_guard_lock_notice_dismissed', '', true );
 delete_metadata( 'user', 0, 'axle_staging_guard_steps_dismissed', '', true );
+delete_metadata( 'user', 0, 'axle_staging_guard_address_dismissed', '', true );

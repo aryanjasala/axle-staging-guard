@@ -29,6 +29,7 @@ final class HttpModeDefaultsTest extends TestCase {
 	public function test_a_fresh_activation_starts_on_log_only(): void {
 		\Brain\Monkey\Functions\when( 'home_url' )->justReturn( 'https://staging.example.test' );
 		\Brain\Monkey\Functions\when( 'wp_parse_url' )->alias( 'parse_url' );
+		\Brain\Monkey\Functions\when( 'wp_next_scheduled' )->justReturn( false );
 		Plugin::activate();
 
 		$this->assertSame( 'log', $this->options[ Settings::OPTION ]['http_mode'] );
