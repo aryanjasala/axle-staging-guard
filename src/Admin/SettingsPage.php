@@ -116,6 +116,13 @@ final class SettingsPage implements Service {
 	private ChangesTab $changes_tab;
 
 	/**
+	 * The card about an address that looks like a copy's.
+	 *
+	 * @var AddressCard
+	 */
+	private AddressCard $address_card;
+
+	/**
 	 * Sets up the screen.
 	 *
 	 * @param Settings    $settings    Saved settings.
@@ -140,6 +147,8 @@ final class SettingsPage implements Service {
 		$this->gate_tab    = new GateTab( $settings, $environment, $gate );
 		$this->tasks_tab   = new TasksTab( $settings, $environment, $hold );
 		$this->changes_tab = $changes_tab;
+
+		$this->address_card = new AddressCard( $environment );
 	}
 
 	/**
@@ -306,7 +315,7 @@ final class SettingsPage implements Service {
 		?>
 		<div class="wrap axle-ui axle-sg-page">
 			<h1 class="wp-heading-inline"><?php esc_html_e( 'Staging Guard', 'axle-staging-guard' ); ?></h1>
-			<span class="axle-status"><span class="axle-badge axle-badge--<?php echo esc_attr( $tone ); ?>"><?php echo esc_html( $this->environment->label() ); ?></span></span>
+			<span class="axle-status"><span class="axle-badge axle-badge--<?php echo esc_attr( $tone ); ?>"><?php echo esc_html( $this->environment->found_label() ); ?></span></span>
 			<hr class="wp-header-end">
 
 			<nav class="nav-tab-wrapper" aria-label="<?php esc_attr_e( 'Staging Guard sections', 'axle-staging-guard' ); ?>">
@@ -337,6 +346,16 @@ final class SettingsPage implements Service {
 			</nav>
 
 			<?php
+			$this->address_card->render(
+				function ( string $task, string $label, string $classes ): void {
+					$this->render_button( $task, $label, $classes );
+				},
+				static function ( string $task ): void {
+					wp_nonce_field( self::ACTION );
+					printf( '<input type="hidden" name="action" value="%1$s"><input type="hidden" name="task" value="%2$s">', esc_attr( self::ACTION ), esc_attr( $task ) );
+				}
+			);
+
 			if ( 'gate' === $tab ) {
 				$this->gate_tab->render();
 			} elseif ( 'tasks' === $tab ) {
@@ -500,6 +519,15 @@ final class SettingsPage implements Service {
 					'class'   => 'button',
 				)
 			);
+			return;
+		}
+
+		if ( 'address' === $this->environment->source() ) {
+			echo '<p>' . esc_html__( 'This site counts as a copy because of its address. Set the lock only if this is the live site.', 'axle-staging-guard' ) . '</p>';
+			if ( ! $this->address_card->is_shown() ) {
+				/* translators: %s: domain name. */
+				$this->render_button( 'address_live', sprintf( __( 'This is the live site: lock to %s', 'axle-staging-guard' ), $this->environment->domain() ) );
+			}
 			return;
 		}
 
@@ -1189,12 +1217,12 @@ final class SettingsPage implements Service {
 	/**
 	 * The Undo link for a notice.
 	 *
-	 * @param string $what What to undo: gate_on, gate_off, lock, unlock, tasks or live_values. Anything else gives no link.
+	 * @param string $what What to undo: gate_on, gate_off, lock, unlock, tasks, live_values or confirm_copy. Anything else gives no link.
 	 * @param string $tab  Tab to return to.
 	 * @return string Escaped HTML, or an empty string.
 	 */
 	public static function undo_link( string $what, string $tab ): string {
-		if ( ! in_array( $what, array( 'gate_on', 'gate_off', 'lock', 'unlock', 'tasks', 'live_values' ), true ) ) {
+		if ( ! in_array( $what, array( 'gate_on', 'gate_off', 'lock', 'unlock', 'tasks', 'live_values', 'confirm_copy' ), true ) ) {
 			return '';
 		}
 
@@ -1233,6 +1261,11 @@ final class SettingsPage implements Service {
 		$args = array( 'tab' => $tab );
 
 		switch ( $what ) {
+			case 'confirm_copy':
+				$this->environment->forget_copy();
+				$args['axle_sg_message'] = 'undone';
+				break;
+
 			case 'gate_on':
 				$result = $this->gate->enable();
 				if ( is_wp_error( $result ) ) {
@@ -1297,17 +1330,19 @@ final class SettingsPage implements Service {
 		$result  = Request::key( 'axle_sg_test' );
 
 		$messages = array(
-			'saved'        => __( 'Settings saved.', 'axle-staging-guard' ),
-			'locked'       => __( 'Production is locked to this domain. Copies on other domains are now treated as staging.', 'axle-staging-guard' ),
-			'unlocked'     => __( 'Production lock removed.', 'axle-staging-guard' ),
-			'cleared'      => __( 'Email list cleared.', 'axle-staging-guard' ),
-			'http_saved'   => __( 'Request settings saved.', 'axle-staging-guard' ),
-			'http_cleared' => __( 'Request list cleared.', 'axle-staging-guard' ),
-			'undone'       => __( 'Undone.', 'axle-staging-guard' ),
-			'steps_hidden' => __( 'The Get started card is hidden for you.', 'axle-staging-guard' ),
-			'tm_applied'   => __( 'The waiting items were switched. The table shows what each plugin reads now.', 'axle-staging-guard' ),
-			'live_values'  => __( 'The live values are back.', 'axle-staging-guard' ),
-			'live_kept'    => __( 'Kept. Staging Guard takes these values as the live site\'s own now.', 'axle-staging-guard' ),
+			'saved'          => __( 'Settings saved.', 'axle-staging-guard' ),
+			'locked'         => __( 'Production is locked to this domain. Copies on other domains are now treated as staging.', 'axle-staging-guard' ),
+			'unlocked'       => __( 'Production lock removed.', 'axle-staging-guard' ),
+			'cleared'        => __( 'Email list cleared.', 'axle-staging-guard' ),
+			'http_saved'     => __( 'Request settings saved.', 'axle-staging-guard' ),
+			'http_cleared'   => __( 'Request list cleared.', 'axle-staging-guard' ),
+			'undone'         => __( 'Undone.', 'axle-staging-guard' ),
+			'steps_hidden'   => __( 'The Get started card is hidden for you.', 'axle-staging-guard' ),
+			'tm_applied'     => __( 'The waiting items were switched. The table shows what each plugin reads now.', 'axle-staging-guard' ),
+			'live_values'    => __( 'The live values are back.', 'axle-staging-guard' ),
+			'copy_confirmed' => __( 'This address counts as a copy now, and the guards are on.', 'axle-staging-guard' ),
+			'address_hidden' => __( 'Hidden for you until the address changes.', 'axle-staging-guard' ),
+			'live_kept'      => __( 'Kept. Staging Guard takes these values as the live site\'s own now.', 'axle-staging-guard' ),
 		);
 		$errors   = array(
 			'bad_url'         => __( 'That is not a valid http or https address.', 'axle-staging-guard' ),
@@ -1364,6 +1399,24 @@ final class SettingsPage implements Service {
 		$args = array();
 
 		switch ( $task ) {
+			case 'address_live':
+				$this->environment->lock();
+				$this->environment->address_answered( 'live' );
+				$args['axle_sg_message'] = 'locked';
+				$args['axle_sg_undo']    = 'unlock';
+				break;
+
+			case 'confirm_copy':
+				$this->environment->confirm_copy();
+				$args['axle_sg_message'] = 'copy_confirmed';
+				$args['axle_sg_undo']    = 'confirm_copy';
+				break;
+
+			case 'dismiss_address':
+				$this->address_card->dismiss();
+				$args['axle_sg_message'] = 'address_hidden';
+				break;
+
 			case 'lock':
 				$this->environment->lock();
 				$args['axle_sg_message'] = 'locked';

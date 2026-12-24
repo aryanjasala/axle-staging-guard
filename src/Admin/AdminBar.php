@@ -64,7 +64,7 @@ final class AdminBar implements Service {
 		$admin_bar->add_node(
 			array(
 				'id'    => 'axle-staging-guard',
-				'title' => esc_html( $this->environment->label() ),
+				'title' => esc_html( $this->environment->found_label() ),
 				'href'  => current_user_can( SettingsPage::capability() ) ? admin_url( 'tools.php?page=' . SettingsPage::SLUG ) : false,
 				'meta'  => array(
 					// Only people who manage Axle Staging Guard see where email goes.

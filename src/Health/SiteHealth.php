@@ -325,7 +325,15 @@ final class SiteHealth implements Service {
 		}
 
 		if ( 'default' === $this->environment->source() ) {
-			return $this->result( 'recommended', __( 'Staging copies of this site will not be detected', 'axle-staging-guard' ), __( 'Nothing marks this site as the live one, so a copy of it on staging would also count as production and send real email. Set the production lock, or set WP_ENVIRONMENT_TYPE on each environment.', 'axle-staging-guard' ), $action );
+			$description = __( 'Nothing marks this site as the live one, so a copy of it on staging would also count as production and send real email. Set the production lock, or set WP_ENVIRONMENT_TYPE on each environment.', 'axle-staging-guard' );
+
+			if ( null !== $this->environment->address_match() ) {
+				/* translators: %s: site address. */
+				$description .= ' ' . sprintf( __( 'The address %s looks like a copy\'s. Say on the Staging Guard screen whether it is one.', 'axle-staging-guard' ), $this->environment->address() );
+				$action       = sprintf( '<p><a href="%s">%s</a></p>', esc_url( admin_url( 'tools.php?page=' . SettingsPage::SLUG . '#axle-sg-address' ) ), esc_html__( 'Open Axle Staging Guard', 'axle-staging-guard' ) );
+			}
+
+			return $this->result( 'recommended', __( 'Staging copies of this site will not be detected', 'axle-staging-guard' ), $description, $action );
 		}
 
 		if ( 'constant' === $this->environment->source() && ! $this->environment->is_locked() && ! $this->environment->production_hosts() ) {
