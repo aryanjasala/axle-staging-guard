@@ -9,6 +9,7 @@ namespace AryanX\Axle\StagingGuard;
 
 use AryanX\Axle\StagingGuard\Admin\AdminBar;
 use AryanX\Axle\StagingGuard\Admin\ChangesTab;
+use AryanX\Axle\StagingGuard\Admin\FamilyLine;
 use AryanX\Axle\StagingGuard\Admin\LockNotice;
 use AryanX\Axle\StagingGuard\Admin\NetworkSites;
 use AryanX\Axle\StagingGuard\Admin\ProfileNotice;
@@ -230,6 +231,7 @@ final class Plugin {
 			$this->profile,
 			new ProfileNotice( $this->profile ),
 			new Abilities( $this->settings, $this->environment, $this->mail, $this->http, $this->gate, $this->hold, $this->test_mode, $this->changes ),
+			new FamilyLine(),
 		);
 
 		if ( $this->environment->is_guarded() ) {

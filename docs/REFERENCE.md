@@ -172,6 +172,8 @@ When a constant is set, its setting on the screen is read-only.
 | `axle_staging_guard.copiedMessage` | JS filter | `( string $message, string $link )`. What is announced after Copy link |
 | `axle_staging_guard.confirmMessage` | JS filter | `( string $message, Element $step )`. What is announced when an in-place confirm step opens |
 | `axle_staging_guard.announced` | JS action | `( string $message )`. Something was announced to screen readers |
+| `axle_staging_guard_works_with` | filter | `( array $pair )`. The "Works well with Axle Smoke Test" line above the footer: `name`, `url` and `text`, where `%s` becomes the linked name. It is hidden once that plugin is active. Return an empty array to hide it always |
+| `axle_staging_guard_before_footer` | action | Fires above the footer of the plugin's own screens |
 
 ## Answering other Axle plugins
 
